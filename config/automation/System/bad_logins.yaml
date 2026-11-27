@@ -11,12 +11,15 @@
 
 - alias: Login Failure
   id: 814c48ea-e2e1-4b75-92b0-581081af5ce5
-  trigger:
-    platform: template
-    value_template: "{{ states('persistent_notification.httplogin') != 'unknown' }}"
+  triggers:
+    - trigger: persistent_notification
+      notification_id: http-login
+      update_type: [added, updated]
 
-  action:
-    - service: script.send_to_logbook
+  actions:
+    - action: script.send_to_logbook
       data:
         topic: "SYSTEM"
-        message: "Bad Login: There was a hack attempt. Check the HA UI for details."
+        message: >-
+          {{ (trigger.notification | default({})).get('title') or 'Login attempt failed' }}.
+          Check Home Assistant notifications for details.

@@ -9,6 +9,7 @@
 # Notes: SleepIQ recovery from `unavailable` is not treated as a bed entry;
 #        amp wake-up requires both bed sensors to report explicit `off`.
 #        Bedtime shutdown leaves active or unconfirmed amp playback alone.
+#        The landscape package owns the delayed front outlet shutoff.
 ######################################################################
 
 - alias: 'Good Night Trigger'
@@ -114,7 +115,6 @@
                 - switch.office_accent
                 - light.outdoor_bathroom
                 - group.master_bathroom_accents
-                - group.landscaping    
                 - switch.alarm_panel_1_motion_detection 
           - service: number.set_value
             target:

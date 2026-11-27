@@ -45,6 +45,10 @@ The [living room entry alert](living_room_color_defaults.yaml) turns the room re
 
 TV Time ignores Raven playback and changes lighting only when both bed sensors explicitly report unoccupied. Missing Roku app IDs or unavailable bed sensors leave lighting unchanged.
 
+At bedtime, [landscape lighting](../packages/landscape_lighting.yaml) switches the back outlet off once each person is in bed or away. The front outlet stays on through a randomized delay of at least one minute. The [bed-presence AMP routine](good_night.yaml) handles indoor equipment separately.
+
+[Login Failure](System/bad_logins.yaml) writes to the Activity Feed when Home Assistant adds or updates its failed-login notification.
+
 ### Tips
 - Use these as patterns if you are migrating UI-created automations out of `automations.yaml`.
 - Most automations expose helpers (input booleans, scenes) so you can extend them without editing IDs.

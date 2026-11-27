@@ -8,7 +8,7 @@
 #  Catch up a missed morning shutoff when an unavailable outlet returns on.
 # -------------------------------------------------------------------
 ######################################################################
-# Outlets managed via Smart_Life package.
+# At bedtime the back switches off first. The front stays on through the random delay.
 group:
   landscaping:
     entities:
@@ -59,7 +59,9 @@ automation:
           timeout: "08:00:00"
           continue_on_timeout: false
 
-        - delay: '0{{ range(0,2) | random | int }}:{{ range(0,5) | random | int }}{{ range(0,9) | random | int }}:00'
+        - delay:
+            minutes: >-
+              {{ [1, 60 * (range(2) | random) + 10 * (range(5) | random) + (range(9) | random)] | max }}
 
         - service: homeassistant.turn_off
           entity_id: group.landscaping
