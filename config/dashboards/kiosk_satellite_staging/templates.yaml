@@ -17,6 +17,7 @@
 kiosk_ambient_alerts:
   variables:
     compact: false
+    radar_footer: false
     read_only: false
     power_outage: null
   show_icon: false
@@ -40,6 +41,9 @@ kiosk_ambient_alerts:
         const feed = model.build(states, now);
         const seasonal = model.seasonal ? model.seasonal(states) : {mode: 'standard'};
         const {state, valid, pretty, dateKey, cleanAlertText, alertSection, limitAlertText, uniqueWeatherAlerts, phynAlerts, rheemProblem} = feed;
+        const radarFooter = variables.radar_footer && state('binary_sensor.kiosk_rain_radar_active') === 'on'
+          && state('sensor.kiosk_active_camera_view') === 'none';
+        const forecast = state('sensor.pirateweather_minutely_summary');
         let items = feed.items;
         if (variables.power_outage) {
           // An outage replaces the idle all-clear and shares air time with active slides.
@@ -600,6 +604,28 @@ kiosk_ambient_alerts:
             .kitchen-detail-overlay.compact .kitchen-detail-hot-percent { font-size: 90px; }
             .kitchen-detail-overlay.compact .kitchen-detail-hot-percent span { font-size: 44px; }
           </style>
+          ${radarFooter ? html`
+            <style>
+              :host {
+                position: fixed !important; inset: auto 0 0 !important; margin: 0 !important;
+                z-index: 10000; background: var(--card-background-color);
+              }
+              ha-card {
+                height: var(--kiosk-radar-footer-height) !important; border-radius: 0 !important;
+                background: var(--card-background-color) !important; --holiday-peek-content: none !important;
+              }
+              #ambient { display: flex; flex-direction: column; }
+              .kitchen-radar-forecast {
+                flex: none; padding: 5px 24px; background: #10283c; color: #f6f9fc;
+                font-size: clamp(18px, 2.4vw, 28px); font-weight: 600; line-height: 1.15;
+                text-align: left; white-space: normal;
+              }
+              .kitchen-ambient-rotator { flex: 1; min-height: 0; }
+              .kitchen-ambient-title { font-size: clamp(30px, 4vw, 46px); }
+              .kitchen-ambient-detail { font-size: clamp(24px, 3vw, 36px); }
+            </style>
+            ${valid(forecast) ? html`<div class="kitchen-radar-forecast">Next hour · ${forecast}</div>` : ''}
+          ` : ''}
           <div class="kitchen-ambient-rotator ${variables.compact ? 'compact' : ''} ${seasonal.mode !== 'standard' ? 'seasonal' : ''}" style=${detailActive ? 'visibility:hidden' : ''} @touchend=${handleAmbientTap} @click=${handleAmbientTap}>
             ${items.map((item, index) => html`
               <div
@@ -623,11 +649,17 @@ kiosk_ambient_alerts:
       - height: '[[[ return variables.compact ? "126px" : "235px"; ]]]'
       - padding: 0
       - overflow: hidden
+      - --holiday-peek-width: '[[[ return variables.compact ? "63px" : "112px"; ]]]'
+      - --holiday-peek-height: '[[[ return variables.compact ? "36px" : "64px"; ]]]'
+      - --holiday-peek-top: '[[[ return variables.compact ? "4px" : "6px"; ]]]'
+      - --holiday-peek-right: '[[[ return variables.compact ? "8px" : "14px"; ]]]'
+      - --holiday-peek-still: '[[[ const art = window.BearStoneKioskAmbient?.seasonal?.(states)?.art; return art ? `url("${art}")` : "none"; ]]]'
       - border-radius: 18px
       - background: >
           [[[
             if (states['timer.kitchen_kiosk_detail_display']?.state === 'active') return 'transparent';
             const seasonal = window.BearStoneKioskAmbient?.seasonal?.(states);
+            if (!variables.compact && states['sensor.dashboard_holiday_animation']?.state.startsWith('/local/')) return seasonal?.wash || 'none';
             return seasonal && seasonal.wash !== 'none' ? (variables.compact ? seasonal.compactBackground : seasonal.background)
               : 'linear-gradient(120deg, rgba(33, 150, 243, 0.08), rgba(103, 58, 183, 0.08))';
           ]]]

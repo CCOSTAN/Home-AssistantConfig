@@ -15,9 +15,12 @@
 # Notes: Public holidays live in www/json_data. Private recurring dates use secrets/household_holidays.json.
 # Notes: Existing IDs stay stable; calendars/countdowns refresh at startup and local midnight.
 # Notes: Hanukkah lighting spans eight evenings, beginning before 25 Kislev; flag days retain priority.
+# Notes: Dashboard motion uses actual dates and yields to household alerts and kiosk takeovers.
 ######################################################################
 # Video breakdown: https://www.vcloudinfo.com/2019/02/breaking-down-the-flag-sensor-in-home-assistant.html
 # Modified for my own fun stuff!
+
+holiday_artwork:
 
 homeassistant:
   customize:
@@ -35,10 +38,11 @@ command_line:
   - sensor:
       name: Holiday
       unique_id: holiday_calendar
-      command: "python3 /config/shell_scripts/holiday_countdowns.py holiday"
+      command: "python3 /config/shell_scripts/holiday_countdowns.py holiday --dashboard-art"
       value_template: "{{ value_json.state }}"
       json_attributes:
         - MAJOR_US
+        - dashboard_animation
       scan_interval: 86400
   - sensor:
       name: Flag
@@ -104,6 +108,36 @@ command_line:
       scan_interval: 86400
 
 automation:
+  - alias: Refresh Holiday Artwork After Marketplace Update
+    id: refresh_holiday_artwork_after_marketplace_update
+    mode: queued
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time
+        at: "04:15:00"
+      - trigger: state
+        entity_id: update.dashboard_holiday_popups
+        to: "on"
+      - trigger: state
+        entity_id: update.dashboard_holiday_popups
+        attribute: installed_version
+    actions:
+      - condition: template
+        value_template: "{{ has_value('update.dashboard_holiday_popups') }}"
+      - if:
+          - condition: state
+            entity_id: update.dashboard_holiday_popups
+            state: "on"
+        then:
+          - action: update.install
+            target:
+              entity_id: update.dashboard_holiday_popups
+      - action: holiday_artwork.refresh_catalog
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.holiday
+
   - alias: Holiday Countdown Midnight Refresh
     id: holiday_countdown_midnight_refresh
     mode: single
@@ -128,6 +162,28 @@ automation:
 
 template:
   - sensor:
+      - name: Dashboard Holiday Animation
+        unique_id: dashboard_holiday_animation
+        icon: mdi:party-popper
+        state: >-
+          {% set art = state_attr('sensor.holiday', 'dashboard_animation') or {} %}
+          {% set quiet = is_state('sensor.kiosk_active_camera_view', 'none')
+             and is_state('binary_sensor.kiosk_rain_radar_active', 'off')
+             and is_state('timer.kitchen_kiosk_detail_display', 'idle')
+             and state_attr('sensor.kiosk_household_alert', 'urgent') == false
+             and is_state('binary_sensor.front_door_packages_present', 'off')
+             and is_state('binary_sensor.home_water_problem', 'off')
+             and is_state('binary_sensor.powerwall_grid_status', 'on') %}
+          {{ art.url if quiet and has_value('sensor.holiday') and art.get('date') == now().date().isoformat() else 'none' }}
+
+        attributes:
+          pass_url: >-
+            {% set urls = (state_attr('sensor.holiday','dashboard_animation') or {}).get('passes', []) %}
+            {{ urls[(now().hour * 10 + now().minute // 6) % (urls | count)] if urls else '' }}
+          peek_url: >-
+            {% set urls = (state_attr('sensor.holiday','dashboard_animation') or {}).get('peeks', []) %}
+            {{ urls[(now().hour * 10 + now().minute // 6) % (urls | count)] if urls else '' }}
+
       - name: Holiday Lighting Mode
         unique_id: holiday_lighting_mode
         icon: mdi:string-lights

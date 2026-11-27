@@ -103,6 +103,7 @@
   conditions:
     - entity: binary_sensor.kiosk_rain_radar_active
       state: "on"
+    - *kiosk_no_camera_event
   card:
     type: custom:weather-radar-card
     data_source: NOAA
@@ -135,7 +136,8 @@
           position: fixed !important;
           inset: 0 !important;
           width: 100vw !important;
-          height: 100vh !important;
+          height: calc(100vh - var(--kiosk-radar-footer-height, 0px)) !important;
+          min-height: 0 !important;
           margin: 0 !important;
           border: 0 !important;
           border-radius: 0 !important;

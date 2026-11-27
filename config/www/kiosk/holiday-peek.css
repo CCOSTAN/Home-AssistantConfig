@@ -1,0 +1,59 @@
+/* A brief appearance in the host card's reserved artwork space. */
+ha-card::after, .holiday-peek-slot::after {
+    content: var(--holiday-peek-content, none);
+    position: absolute;
+    pointer-events: none;
+    right: var(--holiday-peek-right, 8px);
+    top: var(--holiday-peek-top, 2px);
+    width: var(--holiday-peek-width, 58px);
+    height: var(--holiday-peek-height, calc(100% - 4px));
+    max-height: 100%;
+    background: var(--holiday-peek-still, none) center / contain no-repeat;
+    animation: bearstone-holiday-peek 90s step-end infinite;
+}
+@keyframes bearstone-holiday-peek {
+    0% { background-image: var(--holiday-peek-image); }
+    5%, 100% { background-image: var(--holiday-peek-still, none); }
+}
+@media (prefers-reduced-motion: reduce) {
+    ha-card::after, .holiday-peek-slot::after { animation: none; }
+}
+
+#bearstone-holiday-pass, #bearstone-holiday-edge-peek {
+    position: fixed;
+    z-index: 4;
+    object-fit: contain;
+    pointer-events: none;
+}
+#bearstone-holiday-pass {
+    left: 0;
+    bottom: 17vh;
+    width: 24vmin;
+    min-width: 132px;
+    max-width: 256px;
+    height: 24vmin;
+    min-height: 132px;
+    max-height: 256px;
+    animation: bearstone-holiday-cross 5s linear both;
+}
+@keyframes bearstone-holiday-cross {
+    from { transform: translate3d(-100%, 0, 0); }
+    to { transform: translate3d(100vw, 0, 0); }
+}
+#bearstone-holiday-edge-peek {
+    right: 2vw;
+    bottom: 0;
+    width: 46vmin;
+    height: 46vmin;
+    max-width: 420px;
+    max-height: 420px;
+    object-position: center bottom;
+    animation: bearstone-holiday-rise 5s ease-in-out both;
+}
+@keyframes bearstone-holiday-rise {
+    0%, 100% { transform: translateY(100%); }
+    15%, 85% { transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+    #bearstone-holiday-pass, #bearstone-holiday-edge-peek { display: none; animation: none; }
+}

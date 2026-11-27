@@ -1,0 +1,12 @@
+{# Share the same artwork and timing with the standalone Bedroom renderer. #}
+{% macro holiday_peek() -%}
+@import url("/local/kiosk/holiday-peek.css?v=3");
+{% set art = states('sensor.dashboard_holiday_animation') %}
+{% if art.startswith('/local/kiosk/holiday-popups/') %}
+ha-card {
+  position: relative;
+  --holiday-peek-content: "";
+  --holiday-peek-image: url("{{ state_attr('sensor.dashboard_holiday_animation','peek_url') or art }}");
+}
+{% endif %}
+{%- endmacro %}

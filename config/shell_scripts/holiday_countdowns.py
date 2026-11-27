@@ -12,7 +12,11 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import hashlib
 import json
+import os
+import re
+import tempfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -68,6 +72,61 @@ FLAG_RULES = {
     "Columbus Day": HOLIDAY_RULES["Columbus Day"],
     "Election Day": lambda year: nth_weekday(year, 11, 0, 1) + timedelta(days=1),
 }
+
+# Gallery headings and household calendar names occasionally use different names.
+# These are holiday aliases. All filenames and character/popup roles come from the release.
+HOLIDAY_ALIASES = {"independence day": "fourth of july", "chanukkah": "hanukkah",
+                   "easter sunday": "easter", "thanksgiving day": "thanksgiving",
+                   "christmas day": "christmas", "new years day": "new years"}
+
+
+def holiday_key(name: str) -> str:
+    normalized = " ".join(name.lower().replace("'", "").replace("’", "").split())
+    return HOLIDAY_ALIASES.get(normalized, normalized)
+
+
+def publish_art(filename: str, config_dir: Path) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+\.(?:gif|webp|apng|png)", filename, re.I):
+        return ""
+    source = config_dir / "custom_components/dashboard_holiday_popups/defaults" / filename
+    cache = config_dir / "www/kiosk/holiday-popups"
+    try:
+        data = source.read_bytes()
+        if not data:
+            return ""
+        digest = hashlib.sha256(data).hexdigest()[:16]
+        cache.mkdir(exist_ok=True)
+        target = cache / filename
+        if not target.exists() or target.read_bytes() != data:
+            with tempfile.NamedTemporaryFile(dir=cache, delete=False) as temp:
+                try:
+                    temp.write(data)
+                    temp.close()
+                    os.replace(temp.name, target)
+                finally:
+                    Path(temp.name).unlink(missing_ok=True)
+        return f"/local/kiosk/holiday-popups/{filename}?v={digest}"
+    except OSError:
+        return ""
+
+
+def dashboard_animation(names: str, today: date, config_dir: Path) -> dict:
+    """Publish characters and peeks only for holidays actually named on this day."""
+    if not names:
+        return {}
+    try:
+        catalog = json.loads((config_dir / ".cache/holiday-artwork-gallery.json").read_text(encoding="utf-8"))
+        groups = {holiday_key(name): items for name, items in catalog["groups"].items()}
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return {}
+    for name in dict.fromkeys(names.split("; ")):
+        group = groups.get(holiday_key(name), {})
+        passes = [url for file in group.get("pass", []) if (url := publish_art(file, config_dir))]
+        peeks = [url for file in group.get("peek", []) if (url := publish_art(file, config_dir))]
+        if passes or peeks:
+            return {"date": today.isoformat(), "url": (passes or peeks)[0],
+                    "passes": passes, "peeks": peeks, "release": catalog["version"]}
+    return {}
 
 
 def chanukkah_in_year(year: int) -> date:
@@ -140,10 +199,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("holiday", choices=sorted([*GREGORIAN_RULES, "chanukkah", "holiday", "flag"]))
     parser.add_argument("--date", type=date.fromisoformat, help="Preview an ISO date")
+    parser.add_argument("--dashboard-art", action="store_true", help="Publish the selected Marketplace artwork for today")
     args = parser.parse_args()
     today = args.date or datetime.now().astimezone().date()
     if args.holiday in ("holiday", "flag"):
-        print(json.dumps(calendar_data(args.holiday, today)))
+        result = calendar_data(args.holiday, today)
+        if args.dashboard_art and args.holiday == "holiday" and args.date is None:
+            # The speech sensor gives a fixed occasion priority on a shared date.
+            # Also consider the movable holiday when only it has matching art.
+            movable = result["MAJOR_US"]["dynamic"].get(today.strftime("%m/%d/%Y"), "")
+            names = "; ".join(filter(None, [result["state"], movable]))
+            result["dashboard_animation"] = dashboard_animation(names, today, Path(__file__).resolve().parents[1])
+        print(json.dumps(result))
     else:
         print((next_holiday(args.holiday, today) - today).days)
 

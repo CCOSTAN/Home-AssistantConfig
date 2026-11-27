@@ -64,12 +64,18 @@
           {{ state_attr('sensor.bedroom_kiosk_header', 'detail') }}
         card_mod:
           style: |
+            {% from 'holiday_peek.jinja' import holiday_peek %}
+            {{ holiday_peek() }}
             ha-card {
               height: 100px !important;
               overflow: hidden !important;
+              --holiday-peek-width: 100px;
             }
             ha-markdown {
               padding: 12px 24px !important;
+              {% if states('sensor.dashboard_holiday_animation').startswith('/local/') %}
+              padding-right: 112px !important;
+              {% endif %}
             }
             h2 {
               font-size: 28px !important;

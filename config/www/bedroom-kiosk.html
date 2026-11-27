@@ -5,6 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
   <title>Bedroom Kiosk</title>
+  <link rel="stylesheet" href="/local/kiosk/holiday-peek.css?v=3">
   <style>
     :root {
       color-scheme: dark;
@@ -54,6 +55,13 @@
       line-height: 1.08;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .holiday-peek-slot {
+      position: relative;
+      --holiday-peek-width: 112px;
+      --holiday-peek-height: 64px;
+      --holiday-peek-top: calc(50% - 32px);
+      --holiday-peek-right: 12px;
     }
     .detail {
       display: -webkit-box;
@@ -128,7 +136,7 @@
 <body class="dark">
   <div id="connection">Connecting to Home Assistant…</div>
   <main id="default-view">
-    <section class="band">
+    <section class="band holiday-peek-slot">
       <h1 class="headline" id="header-headline">Bedroom status</h1>
       <p class="detail" id="header-detail">Connecting to Home Assistant…</p>
     </section>
@@ -153,12 +161,14 @@
   </section>
 
   <script src="/local/kiosk/ambient.js?v=1.2.1"></script>
+  <script src="/local/kiosk/holiday-pass.js?v=2"></script>
   <script src="/local/haven/client.js?v=1.0.0"></script>
   <script>
     (function () {
       'use strict';
 
       var stateEntities = [
+        'sensor.dashboard_holiday_animation',
         'sensor.kiosk_active_camera_view',
         'sensor.bedroom_kiosk_header',
         'sensor.kiosk_household_alert',
@@ -169,6 +179,7 @@
       var pendingImages = {};
       var eventCameras = {garage: 'camera.garagecam', front_door: 'camera.frontdoorbell', driveway: 'camera.driveway'};
       var eventCamera = null;
+      var connected = false;
 
       function getTokens() {
         try {
@@ -264,11 +275,22 @@
           bands[bandIndex].style.boxShadow = seasonal.edge;
         }
         // Artwork sits beside the alarm text, never on top of it or the cameras.
-        bands[0].style.backgroundImage = seasonal.art ? 'url("' + seasonal.art + '"),' + seasonal.wash : 'none';
-        bands[0].style.backgroundPosition = 'right 12px center, center';
-        bands[0].style.backgroundSize = '112px 64px, cover';
+        var artwork = states['sensor.dashboard_holiday_animation'];
+        var peek = connected && mode === 'none' && alert && alert.attributes.urgent === false
+          && artwork && artwork.state.indexOf('/local/kiosk/holiday-popups/') === 0;
+        var band = bands[0].style;
+        band.setProperty('--holiday-peek-content', peek ? '""' : 'none');
+        if (window.BearStoneHolidayPass) {
+          window.BearStoneHolidayPass.update(peek && artwork.attributes.pass_url, peek && artwork.attributes.peek_url);
+        }
+        band.setProperty('--holiday-peek-image', peek ? 'url("' + (artwork.attributes.peek_url || artwork.state) + '")' : 'none');
+        band.setProperty('--holiday-peek-still', seasonal.art ? 'url("' + seasonal.art + '")' : 'none');
+        var staticBackground = seasonal.art && !peek;
+        band.backgroundImage = staticBackground ? 'url("' + seasonal.art + '"),' + seasonal.wash : seasonal.wash;
+        band.backgroundPosition = staticBackground ? 'right 12px center, center' : 'center';
+        band.backgroundSize = staticBackground ? '112px 64px, cover' : 'cover';
         bands[0].style.backgroundRepeat = 'no-repeat';
-        bands[0].style.paddingRight = seasonal.art ? '136px' : '24px';
+        band.paddingRight = seasonal.art || peek ? '136px' : '24px';
 
         var nextCamera = eventCameras[mode] || null;
         if (nextCamera !== eventCamera) {
@@ -359,9 +381,11 @@
           ensureToken(force).then(function (tokens) { done(tokens.access_token); }, failed);
         },
         onStates: function (nextStates) { states = nextStates; render(); },
-        onStatus: function (connected, message) {
+        onStatus: function (isConnected, message) {
+          connected = isConnected;
           if (connected) clearConnectionError();
           else setConnectionError(message);
+          render();
         }
       });
       client.start();
