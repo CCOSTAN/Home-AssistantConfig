@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <title>Open OneNote</title>
   <style>
     :root { color-scheme: light; }
@@ -122,26 +123,36 @@
   </main>
   <script>
     (function () {
-      var params = new URLSearchParams(window.location.search);
-      var clientUrl = String(params.get('client') || '').trim();
-      var webUrl = String(params.get('web') || '').trim() || 'https://www.onenote.com/';
+      function noteDestination(value, client) {
+        var raw = (value || '').trim();
+        if (client && !/^onenote:/i.test(raw)) return '';
+        var address = client ? raw.slice('onenote:'.length) : raw;
+        if (!/^https:\/\//i.test(address)) return '';
+        try {
+          var url = new URL(address);
+          if (url.protocol !== 'https:' || url.username || url.password || url.port) return '';
+          var host = url.hostname;
+          var documentHost = host === 'd.docs.live.net' || host.endsWith('.sharepoint.com');
+          if (client) return documentHost ? 'onenote:' + url.href : '';
+          var path = url.pathname.toLowerCase();
+          if (documentHost || host === 'onenote.com' || host.endsWith('.onenote.com') ||
+              host === 'onenote.office.com' ||
+              (host === 'onedrive.live.com' && path === '/redir.aspx') ||
+              (host === 'graph.microsoft.com' && path.includes('/onenote/'))) return url.href;
+        } catch (error) {
+          return '';
+        }
+        return '';
+      }
+
+      var params = new URLSearchParams(window.location.hash.slice(1) || window.location.search);
+      var clientUrl = noteDestination(params.get('client'), true);
+      var webUrl = noteDestination(params.get('web'), false);
       var title = String(params.get('title') || '').trim();
       var openLink = document.getElementById('open-link');
       var webLink = document.getElementById('web-link');
       var hintNode = document.getElementById('hint');
       var titleNode = document.getElementById('note-title');
-      var isLaunchableClientUrl = function (value) {
-        if (!/^onenote:/i.test(value)) {
-          return false;
-        }
-        try {
-          var inner = new URL(String(value).replace(/^onenote:/i, ''));
-          var host = String(inner.hostname || '').toLowerCase();
-          return host === 'd.docs.live.net' || host.endsWith('.sharepoint.com');
-        } catch (err) {
-          return false;
-        }
-      };
 
       if (title) {
         titleNode.textContent = title;
@@ -149,29 +160,31 @@
         titleNode.textContent = 'OneNote note';
       }
 
-      webLink.href = webUrl;
-      if (!isLaunchableClientUrl(clientUrl)) {
-        openLink.href = webUrl;
+      if (webUrl) webLink.href = webUrl;
+      if (!clientUrl) {
+        openLink.href = webLink.href;
         openLink.textContent = 'Open in OneNote';
         webLink.className = 'button muted';
         webLink.textContent = 'Web fallback ready';
-        hintNode.textContent = 'This note opens best through the browser handoff. Use the main button.';
+        hintNode.textContent = webUrl
+          ? 'Use the main button to open this note in your browser.'
+          : 'This link has no supported note destination. The button opens the OneNote home page.';
         return;
       }
 
       openLink.href = clientUrl;
-      var fallbackTimer = window.setTimeout(function () {
-        window.location.replace(webUrl);
-      }, 1400);
-      var cancelFallback = function () {
-        window.clearTimeout(fallbackTimer);
-      };
-      window.addEventListener('pagehide', cancelFallback, { once: true });
-      document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState === 'hidden') {
-          cancelFallback();
-        }
-      }, { once: true });
+      if (webUrl) {
+        var fallbackTimer = window.setTimeout(function () {
+          window.location.replace(webUrl);
+        }, 1400);
+        var cancelFallback = function () {
+          window.clearTimeout(fallbackTimer);
+        };
+        window.addEventListener('pagehide', cancelFallback, { once: true });
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'hidden') cancelFallback();
+        }, { once: true });
+      }
       window.location.href = clientUrl;
     }());
   </script>
