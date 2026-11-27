@@ -22,23 +22,23 @@ command_line:
       value_template: "{{ value | int }}"
       unit_of_measurement: "count"
       state_class: measurement
-  - sensor:
-      name: 'GitHub Open Issues'
-      unique_id: github_open_issues
-      command: 'curl -s https://api.github.com/repos/ccostan/home-assistantconfig'
-      scan_interval: 20000
-      value_template: '{{ value_json.open_issues }}'
-      unit_of_measurement: 'count'
-      state_class: measurement
 
-  - sensor:
-      name: 'GitHub Stargazers'
-      unique_id: github_stargazers
-      command: 'curl -s https://api.github.com/repos/ccostan/home-assistantconfig'
-      scan_interval: 20000
-      value_template: '{{ value_json.stargazers_count }}'
-      unit_of_measurement: 'count'
-      state_class: measurement
+rest:
+  - resource: https://api.github.com/repos/ccostan/home-assistantconfig
+    scan_interval: 20000
+    sensor:
+      - name: GitHub Open Issues
+        unique_id: github_open_issues
+        availability: "{{ value_json is defined and value_json.open_issues is number }}"
+        value_template: "{{ value_json.open_issues }}"
+        unit_of_measurement: count
+        state_class: measurement
+      - name: GitHub Stargazers
+        unique_id: github_stargazers
+        availability: "{{ value_json is defined and value_json.stargazers_count is number }}"
+        value_template: "{{ value_json.stargazers_count }}"
+        unit_of_measurement: count
+        state_class: measurement
 
 sensor:
   - platform: history_stats
@@ -149,7 +149,7 @@ template:
         state_class: measurement
         icon: mdi:camera
         state: >
-          {{ states.camera | list | count }}
+          {{ states.camera | rejectattr('state', 'in', ['unknown', 'unavailable']) | list | count }}
 
       - name: "Total WiFi Clients"
         unique_id: total_wifi_clients

@@ -94,6 +94,10 @@ The kiosk package also exposes `sensor.kiosk_recent_phone_notifications`: a rest
 | [`sleepiq.yaml`](sleepiq.yaml) | Sleep Number presence/snore automations plus a zero-filtered 14-day score summary; Overview Health keeps the detailed scores, vitals, pressure, and bed controls. | `group.bed`, `binary_sensor.sleepnumber_carlo_carlo_is_in_bed`, `binary_sensor.sleepnumber_carlo_stacey_is_in_bed`, `sensor.sleepnumber_carlo_carlo_sleep_score`, `sensor.sleepnumber_carlo_stacey_sleep_score`, `sensor.sleep_score_14_day_averages`, `number.sleepnumber_carlo_carlo_firmness`, `select.sleepnumber_carlo_foundation_preset_right` |
 | [`finance.yaml`](finance.yaml) | Yahoo Finance sensor bundle for portfolio glances and Lovelace cards. | `sensor.tsla`, `sensor.aapl`, `sensor.amzn`, `sensor.msft` |
 
+[Docker monitoring](docker_infrastructure.yaml) takes one inventory snapshot per minute and refreshes it when monitored group membership changes. Repairs still react to individual container and stack state changes.
+
+[Historical stats](stats.yaml) reads GitHub issue and star counts from a shared REST request. The online camera count includes cameras reporting a known, available state.
+
 ### Garadget automations
 
 [![Watch garage lighting](https://img.shields.io/badge/Watch-Garage%20Lighting-FF0000?logo=youtube&logoColor=white)](https://youtu.be/_BYzcyEduF8) [![Read the garage lighting guide](https://img.shields.io/static/v1?label=vCloudInfo&message=Garage%20Lighting&color=21759B&logo=wordpress&logoColor=white)](https://www.vcloudinfo.com/2026/11/home-assistant-garage-lights-multiple-sensors.html)

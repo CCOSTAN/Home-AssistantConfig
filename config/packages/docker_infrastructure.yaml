@@ -281,121 +281,43 @@ template:
             {{ as_local(as_datetime(stamp)) }}
           {% endif %}
 
-  - sensor:
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: state
+        entity_id: switch.docker_monitored_containers
+        attribute: entity_id
+    actions:
+      - variables:
+          configured: "{{ state_attr('switch.docker_monitored_containers', 'entity_id') | default([], true) | sort }}"
+          discovered: >-
+            {% set ns = namespace(items=[]) %}
+            {% for item in states.switch if item.entity_id.endswith(('_container', '_container_2')) %}
+              {% set key = item.object_id | regex_replace('_container(?:_2)?$', '') %}
+              {% if item.state | lower not in ['unknown', 'unavailable', '']
+                    or expand('binary_sensor.' ~ key ~ '_status', 'binary_sensor.' ~ key ~ '_status_2',
+                              'sensor.' ~ key ~ '_state', 'sensor.' ~ key ~ '_state_2')
+                       | map(attribute='state') | map('lower') | reject('in', ['unknown', 'unavailable', '']) | list | count > 0 %}
+                {% set ns.items = ns.items + [item.entity_id] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.items | sort }}
+    sensor:
       - name: "Docker Monitored Switch Inventory"
         unique_id: docker_monitored_switch_inventory
         icon: mdi:docker
-        state: >-
-          {% set ns = namespace(items=[]) %}
-          {% for item in states.switch %}
-            {% set ent = item.entity_id %}
-            {% if ent is search('^switch\\..*_container(?:_2)?$') %}
-              {% set key = ent | replace('switch.', '') | regex_replace('_container(?:_2)?$', '') %}
-              {% set has_companion = (expand('binary_sensor.' ~ key ~ '_status') | count > 0
-                  and states('binary_sensor.' ~ key ~ '_status') | lower not in ['unknown', 'unavailable', ''])
-                or (expand('binary_sensor.' ~ key ~ '_status_2') | count > 0
-                  and states('binary_sensor.' ~ key ~ '_status_2') | lower not in ['unknown', 'unavailable', ''])
-                or (expand('sensor.' ~ key ~ '_state') | count > 0
-                  and states('sensor.' ~ key ~ '_state') | lower not in ['unknown', 'unavailable', ''])
-                or (expand('sensor.' ~ key ~ '_state_2') | count > 0
-                  and states('sensor.' ~ key ~ '_state_2') | lower not in ['unknown', 'unavailable', '']) %}
-              {% set switch_state = states(ent) | lower %}
-              {% if has_companion or switch_state not in ['unknown', 'unavailable', ''] %}
-                {% if ent not in ns.items %}
-                  {% set ns.items = ns.items + [ent] %}
-                {% endif %}
-              {% endif %}
-            {% endif %}
-          {% endfor %}
-          {{ ns.items | sort | count }}
+        state: "{{ discovered | count }}"
         attributes:
-          entity_id: >-
-            {% set ns = namespace(items=[]) %}
-            {% for item in states.switch %}
-              {% set ent = item.entity_id %}
-              {% if ent is search('^switch\\..*_container(?:_2)?$') %}
-                {% set key = ent | replace('switch.', '') | regex_replace('_container(?:_2)?$', '') %}
-                {% set has_companion = (expand('binary_sensor.' ~ key ~ '_status') | count > 0
-                    and states('binary_sensor.' ~ key ~ '_status') | lower not in ['unknown', 'unavailable', ''])
-                  or (expand('binary_sensor.' ~ key ~ '_status_2') | count > 0
-                    and states('binary_sensor.' ~ key ~ '_status_2') | lower not in ['unknown', 'unavailable', ''])
-                  or (expand('sensor.' ~ key ~ '_state') | count > 0
-                    and states('sensor.' ~ key ~ '_state') | lower not in ['unknown', 'unavailable', ''])
-                  or (expand('sensor.' ~ key ~ '_state_2') | count > 0
-                    and states('sensor.' ~ key ~ '_state_2') | lower not in ['unknown', 'unavailable', '']) %}
-                {% set switch_state = states(ent) | lower %}
-                {% if has_companion or switch_state not in ['unknown', 'unavailable', ''] %}
-                  {% if ent not in ns.items %}
-                    {% set ns.items = ns.items + [ent] %}
-                  {% endif %}
-                {% endif %}
-              {% endif %}
-            {% endfor %}
-            {{ ns.items | sort }}
-          configured_group_members: >-
-            {{ state_attr('switch.docker_monitored_containers', 'entity_id') | default([], true) | list | sort }}
-          missing_from_group: >-
-            {% set discovered_ns = namespace(items=[]) %}
-            {% for item in states.switch %}
-              {% set ent = item.entity_id %}
-              {% if ent is search('^switch\\..*_container(?:_2)?$') %}
-                {% set key = ent | replace('switch.', '') | regex_replace('_container(?:_2)?$', '') %}
-                {% set has_companion = (expand('binary_sensor.' ~ key ~ '_status') | count > 0
-                    and states('binary_sensor.' ~ key ~ '_status') | lower not in ['unknown', 'unavailable', ''])
-                  or (expand('binary_sensor.' ~ key ~ '_status_2') | count > 0
-                    and states('binary_sensor.' ~ key ~ '_status_2') | lower not in ['unknown', 'unavailable', ''])
-                  or (expand('sensor.' ~ key ~ '_state') | count > 0
-                    and states('sensor.' ~ key ~ '_state') | lower not in ['unknown', 'unavailable', ''])
-                  or (expand('sensor.' ~ key ~ '_state_2') | count > 0
-                    and states('sensor.' ~ key ~ '_state_2') | lower not in ['unknown', 'unavailable', '']) %}
-                {% set switch_state = states(ent) | lower %}
-                {% if has_companion or switch_state not in ['unknown', 'unavailable', ''] %}
-                  {% if ent not in discovered_ns.items %}
-                    {% set discovered_ns.items = discovered_ns.items + [ent] %}
-                  {% endif %}
-                {% endif %}
-              {% endif %}
-            {% endfor %}
-            {% set discovered = discovered_ns.items | list %}
-            {% set configured = state_attr('switch.docker_monitored_containers', 'entity_id') | default([], true) | list %}
-            {% set ns = namespace(items=[]) %}
-            {% for ent in discovered %}
-              {% if ent not in configured %}
-                {% set ns.items = ns.items + [ent] %}
-              {% endif %}
-            {% endfor %}
-            {{ ns.items | sort }}
-          stale_group_members: >-
-            {% set discovered_ns = namespace(items=[]) %}
-            {% for item in states.switch %}
-              {% set ent = item.entity_id %}
-              {% if ent is search('^switch\\..*_container(?:_2)?$') %}
-                {% set key = ent | replace('switch.', '') | regex_replace('_container(?:_2)?$', '') %}
-                {% set has_companion = (expand('binary_sensor.' ~ key ~ '_status') | count > 0
-                    and states('binary_sensor.' ~ key ~ '_status') | lower not in ['unknown', 'unavailable', ''])
-                  or (expand('binary_sensor.' ~ key ~ '_status_2') | count > 0
-                    and states('binary_sensor.' ~ key ~ '_status_2') | lower not in ['unknown', 'unavailable', ''])
-                  or (expand('sensor.' ~ key ~ '_state') | count > 0
-                    and states('sensor.' ~ key ~ '_state') | lower not in ['unknown', 'unavailable', ''])
-                  or (expand('sensor.' ~ key ~ '_state_2') | count > 0
-                    and states('sensor.' ~ key ~ '_state_2') | lower not in ['unknown', 'unavailable', '']) %}
-                {% set switch_state = states(ent) | lower %}
-                {% if has_companion or switch_state not in ['unknown', 'unavailable', ''] %}
-                  {% if ent not in discovered_ns.items %}
-                    {% set discovered_ns.items = discovered_ns.items + [ent] %}
-                  {% endif %}
-                {% endif %}
-              {% endif %}
-            {% endfor %}
-            {% set discovered = discovered_ns.items | list %}
-            {% set configured = state_attr('switch.docker_monitored_containers', 'entity_id') | default([], true) | list %}
-            {% set ns = namespace(items=[]) %}
-            {% for ent in configured %}
-              {% if ent not in discovered %}
-                {% set ns.items = ns.items + [ent] %}
-              {% endif %}
-            {% endfor %}
-            {{ ns.items | sort }}
+          entity_id: "{{ discovered }}"
+          configured_group_members: "{{ configured }}"
+          missing_from_group: "{{ discovered | reject('in', configured) | list }}"
+          stale_group_members: "{{ configured | reject('in', discovered) | list }}"
+
+  - sensor:
 
       - name: "Docker Monitored Container Count"
         unique_id: docker_monitored_container_count
@@ -1135,39 +1057,34 @@ automation:
       - platform: event
         event_type: state_changed
     variables:
-      entity_id: "{{ trigger.event.data.entity_id | default('') }}"
-      old_state: "{{ (trigger.event.data.old_state.state if trigger.event.data.old_state is not none else '') | lower }}"
-      new_state: "{{ (trigger.event.data.new_state.state if trigger.event.data.new_state is not none else '') | lower }}"
-      monitored_switches: "{{ state_attr('switch.docker_monitored_containers', 'entity_id') | default([], true) | list }}"
-      is_monitored_container_event: >-
-        {% set ent = entity_id %}
-        {% if ent.startswith('switch.') and (ent.endswith('_container') or ent.endswith('_container_2')) %}
-          {{ ent in monitored_switches }}
-        {% elif ent.startswith('binary_sensor.') and (ent.endswith('_status') or ent.endswith('_status_2')) %}
-          {% set key = ent | replace('binary_sensor.', '') | regex_replace('_status(?:_2)?$', '') %}
-          {{ ('switch.' ~ key ~ '_container') in monitored_switches or ('switch.' ~ key ~ '_container_2') in monitored_switches }}
-        {% elif ent.startswith('sensor.') and (ent.endswith('_state') or ent.endswith('_state_2')) %}
-          {% set key = ent | replace('sensor.', '') | regex_replace('_state(?:_2)?$', '') %}
-          {{ ('switch.' ~ key ~ '_container') in monitored_switches or ('switch.' ~ key ~ '_container_2') in monitored_switches }}
-        {% else %}
-          false
+      repair_kind: >-
+        {% set event = trigger.event.data %}
+        {% set ent = event.entity_id %}
+        {% set domain, object_id = ent.split('.', 1) %}
+        {% if event.old_state is not none and event.new_state is not none
+              and event.old_state.state | lower != event.new_state.state | lower
+              and ((domain == 'switch' and object_id.endswith(('_container', '_container_2')))
+                or (domain == 'binary_sensor' and object_id.endswith(('_status', '_status_2')))
+                or (domain == 'sensor' and object_id.endswith(('_state', '_state_2')))) %}
+          {% set monitored = state_attr('switch.docker_monitored_containers', 'entity_id') or [] %}
+          {% set key = object_id | regex_replace('_(?:status|state)(?:_2)?$', '') %}
+          {% if (domain == 'switch' and ent in monitored) or
+                (domain != 'switch' and ('switch.' ~ key ~ '_container' in monitored
+                                      or 'switch.' ~ key ~ '_container_2' in monitored)) %}
+            container
+          {% elif domain == 'binary_sensor' and object_id.endswith('_stack_status')
+                and expand('sensor.' ~ object_id.removesuffix('_stack_status') ~ '_stack_containers_count') | count > 0 %}
+            stack
+          {% endif %}
         {% endif %}
-      is_monitored_stack_event: >-
-        {% set ent = entity_id %}
-        {% if ent.startswith('binary_sensor.') and ent.endswith('_stack_status') %}
-          {% set stack_key = ent | replace('binary_sensor.', '') | regex_replace('_stack_status$', '') %}
-          {{ expand('sensor.' ~ stack_key ~ '_stack_containers_count') | count > 0 }}
-        {% else %}
-          false
-        {% endif %}
-    condition:
+    conditions:
       - condition: template
-        value_template: "{{ trigger.event.data.old_state is not none and trigger.event.data.new_state is not none }}"
-      - condition: template
-        value_template: "{{ old_state != new_state }}"
-      - condition: template
-        value_template: "{{ is_monitored_container_event or is_monitored_stack_event }}"
-    action:
+        value_template: "{{ repair_kind in ['container', 'stack'] }}"
+    actions:
+      - variables:
+          entity_id: "{{ trigger.event.data.entity_id }}"
+          old_state: "{{ trigger.event.data.old_state.state | lower }}"
+          new_state: "{{ trigger.event.data.new_state.state | lower }}"
       - delay:
           seconds: 2
       - condition: template
@@ -1175,7 +1092,7 @@ automation:
       - choose:
           - conditions:
               - condition: template
-                value_template: "{{ is_monitored_container_event }}"
+                value_template: "{{ repair_kind == 'container' }}"
             sequence:
               - variables:
                   down_states: ['off', 'stopped', 'exited', 'dead', 'restarting', 'created', 'unknown', 'unavailable']
@@ -1201,7 +1118,7 @@ automation:
                           operation: "clear"
           - conditions:
               - condition: template
-                value_template: "{{ is_monitored_stack_event }}"
+                value_template: "{{ repair_kind == 'stack' }}"
             sequence:
               - variables:
                   down_states: ['off', 'unknown', 'unavailable']
@@ -1381,7 +1298,6 @@ automation:
       - service: homeassistant.update_entity
         target:
           entity_id:
-            - sensor.docker_monitored_switch_inventory
             - sensor.docker_monitored_unavailable_count
             - sensor.docker_containers_down_list
             - sensor.docker_containers_down_count
