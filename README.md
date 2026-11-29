@@ -18,6 +18,10 @@
 
 Live, personal Home Assistant configuration shared for **browsing and inspiration**. This is not a turnkey clone-and-run setup; borrow ideas, adapt entity IDs/secrets, and test in your own environment.
 
+<a href="https://youtu.be/zGrHYVNR7sQ"><img src="https://i.ytimg.com/vi/zGrHYVNR7sQ/mqdefault.jpg" width="240" alt="Watch the Bear Stone Smart Home welcome trailer"></a>
+
+[Watch the 26-second introduction to Bear Stone Smart Home](https://youtu.be/zGrHYVNR7sQ)
+
 ### Latest video: How to Set Up Cheap NFC Tags in Home Assistant to Track Water Refills
 [![Cheap NFC tags for tracking water bottle refills](https://www.vcloudinfo.com/wp-content/uploads/2026/11/track-water-bottle-refills-home-assistant-nfc-scaled.jpg)](https://youtu.be/GZgPD3FRRK4)
 

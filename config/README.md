@@ -18,6 +18,8 @@
 
 Live view of the `config/` directory my production Home Assistant instance loads every night. Use this README as a map when you want to jump directly into the most interesting packages, automations, and supporting assets.
 
+See the automations in action in the [Bear Stone Smart Home welcome trailer](https://youtu.be/zGrHYVNR7sQ).
+
 ### Quick navigation
 - You are here: `config/` (configuration root)
 - [Repo overview](../README.md) | [Blog](https://www.vcloudinfo.com) | [Issues](https://github.com/CCOSTAN/Home-AssistantConfig/issues?q=is%3Aissue+is%3Aopen+sort%3Aupdated-desc) | [Diagram](../README.md#network-diagram) | [YouTube](https://youtube.com/vCloudInfo)
