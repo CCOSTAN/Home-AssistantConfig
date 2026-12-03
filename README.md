@@ -22,12 +22,12 @@ Live, personal Home Assistant configuration shared for **browsing and inspiratio
 
 [Watch the 26-second introduction to Bear Stone Smart Home](https://youtu.be/zGrHYVNR7sQ)
 
-### Latest video: How to Set Up Cheap NFC Tags in Home Assistant to Track Water Refills
-[![Cheap NFC tags for tracking water bottle refills](https://www.vcloudinfo.com/wp-content/uploads/2026/11/track-water-bottle-refills-home-assistant-nfc-scaled.jpg)](https://youtu.be/GZgPD3FRRK4)
+### Latest video: What’s Filling My Home Assistant Database?
+[![Home Assistant Recorder database walkthrough](https://www.vcloudinfo.com/wp-content/uploads/2026/11/whats-filling-my-home-assistant-recorder-database-thumbnail-1024x576.jpg)](https://youtu.be/aSqmCvG_6_8)
 
-A phone tap on the water cooler logs a 40 US fl oz refill for the person who scanned it. The Health dashboard shows the volume refilled today, this week, and over time.
+The largest entry in our database occupied 1.41 GB and wrote zero state rows over the last 30 days. The walkthrough pairs Home Assistant’s Storage report with 90 days of daily writes and a 30-day ranking by entity.
 
-[![Watch on YouTube](https://img.shields.io/badge/Watch-YouTube-FF0000?logo=youtube&logoColor=white)](https://youtu.be/GZgPD3FRRK4) [![Read the guide](https://img.shields.io/badge/vCloudInfo-Written%20guide-21759B?logo=wordpress&logoColor=white)](https://www.vcloudinfo.com/2026/11/track-water-bottle-refills-home-assistant-nfc.html) [![Hydration YAML](https://img.shields.io/badge/GitHub-Hydration%20YAML-lightgrey?logo=github&logoColor=black)](config/packages/hydration.yaml)
+[![Watch on YouTube](https://img.shields.io/badge/Watch-YouTube-FF0000?logo=youtube&logoColor=white)](https://youtu.be/aSqmCvG_6_8) [![Read the guide](https://img.shields.io/badge/vCloudInfo-Written%20guide-21759B?logo=wordpress&logoColor=white)](https://www.vcloudinfo.com/2026/12/whats-filling-my-home-assistant-recorder-database.html) [![Dashboard source](https://img.shields.io/badge/GitHub-Database%20dashboard-lightgrey?logo=github&logoColor=black)](config/dashboards/README.md#recorder-database-history)
 
 ### Quick navigation
 - You are here: `/` (root repo guide)

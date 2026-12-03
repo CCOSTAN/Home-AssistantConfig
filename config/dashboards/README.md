@@ -28,6 +28,8 @@ The [Systems database view](infrastructure/partials/mariadb_sections.yaml) shows
 
 The [MariaDB package](../packages/mariadb.yaml) calls the [snapshot runner](../shell_scripts/mariadb_snapshot.py) and [workload collector](../shell_scripts/recorder_workload.py). The collector needs MariaDB, the existing Recorder database URL, and a writable local cache. Backfill can count only retained rows. The oldest partially retained day and the current day are omitted. [Screenshots and worked example](https://github.com/CCOSTAN/Home-AssistantConfig/issues/2081).
 
+[![Watch on YouTube](https://img.shields.io/badge/Watch-YouTube-FF0000?logo=youtube&logoColor=white)](https://youtu.be/aSqmCvG_6_8) [![Read the guide](https://img.shields.io/badge/vCloudInfo-Written%20guide-21759B?logo=wordpress&logoColor=white)](https://www.vcloudinfo.com/2026/12/whats-filling-my-home-assistant-recorder-database.html)
+
 The Home and Systems status grids fit their columns to the available card area, including when the sidebar is open. Long names and readings wrap at their usual text size.
 
 Systems > HVAC includes a read-only downstairs cooling plan below equipment maintenance.
