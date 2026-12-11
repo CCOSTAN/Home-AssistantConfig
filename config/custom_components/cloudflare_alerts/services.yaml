@@ -4,6 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Cloudflare Alert Actions - Delivery status and verified incident closure
+# Related Issue: 2096
 # -------------------------------------------------------------------
 create_cloudhook:
   name: Create cloud webhook
@@ -14,6 +15,22 @@ get_status:
 reconcile:
   name: Reconcile open incidents
   description: Verify current health before closing recovered incidents or retrying undelivered owned failures.
+verify_dispatch:
+  name: Verify one incident opening
+  description: Check the configured tunnel, local connector and uncached public origin, then confirm the incident and its Repair closed.
+  fields:
+    issue_id:
+      required: true
+      selector:
+        text:
+    opening:
+      description: Opening timestamp supplied by the bridge.
+      selector:
+        text:
+    job_id:
+      description: Alternative for older dispatches. Must match the accepted job for this incident opening.
+      selector:
+        text:
 claim_dispatch:
   name: Claim incident dispatch
   description: Internal bridge action that persists a delivery lease after appliance availability is checked.

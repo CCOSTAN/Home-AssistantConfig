@@ -63,6 +63,33 @@ and Universal SSL policies; omit zone/tunnel filters when future resources shoul
 also receive notification-only coverage. Use only the authenticated webhook
 destination for delivery; email is not needed by this integration.
 
+For machine verification, configure a route for each owned origin name and tunnel
+ID in `cloudflare_alert_verification_routes`. Use an empty mapping if no route
+has been verified. A route names an allowlisted tunnel, its local connector
+switch and a canonical HTTPS endpoint that returns a short origin-specific
+marker. Map aliases only after verifying that they use the same connector.
+
+```yaml
+cloudflare_alert_verification_routes:
+  www.example.com: &example_route
+    tunnel_id: "<owned tunnel identifier>"
+    connector_entity: switch.example_connector
+    public_url: "https://www.example.com/health"
+    body_contains: "example-origin-healthy"
+    maintenance_entity: input_boolean.example_maintenance
+  "<owned tunnel identifier>": *example_route
+```
+
+`cloudflare_alerts.verify_dispatch` accepts the incident ID and opening timestamp.
+Older dispatches can use their accepted job ID. Home Assistant reads the exact
+tunnel, checks recent local connector telemetry and requests the configured
+origin endpoint with a unique query. The response must be HTTP 200, carry the
+expected marker, and have a Cloudflare cache status of DYNAMIC or BYPASS with no positive cache age.
+Redirects, incomplete checks, maintenance and newer failures prevent machine
+closure. A successful response confirms both the saved incident state and
+absence of the corresponding Repair. A provider recovery received before the
+job runs is reported as an existing closure.
+
 Use `cloudflare_alerts.get_status` for delivery counts and open incident metadata.
 The status action requires a service response. `cloudflare_alerts.reconcile` can
 run the same checks on demand and optionally return its results. The internal
@@ -72,8 +99,8 @@ or machine jobs. Policy tests use sample data and may carry a different account
 identity; the receiver deliberately rejects a mismatching account ID. To verify
 incident handling, use an authenticated synthetic certificate payload with the
 configured account ID, confirm the Repair, then resolve only that test incident.
-After independently verifying recovery or completing operator
-review, call the administrator action `cloudflare_alerts.resolve` with `issue_id`
+For incidents without a configured machine verification route, after independently
+verifying recovery or completing operator review, call the administrator action `cloudflare_alerts.resolve` with `issue_id`
 and `verification` evidence. It only clears incidents created by this receiver.
 Existing incident records and delivery counts survive the webhook-only upgrade;
 obsolete history checkpoints are removed through Home Assistant's storage API.

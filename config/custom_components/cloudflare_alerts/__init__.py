@@ -7,12 +7,15 @@ import time
 from datetime import timedelta
 from uuid import uuid4
 
+from yarl import URL
+
 from aiohttp import ClientError, ClientTimeout, web
 import voluptuous as vol
 
 from homeassistant.components import cloud, webhook
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -32,6 +35,13 @@ CONFIG_SCHEMA = vol.Schema({vol.Required(DOMAIN): vol.Schema({
     vol.Optional("ops_hostnames", default=[]): [cv.string],
     vol.Optional("ops_tunnel_ids", default=[]): [cv.string],
     vol.Optional("recovery_entities", default={}): {cv.string: cv.entity_id},
+    vol.Optional("verification_routes", default={}): {cv.string: vol.Schema({
+        vol.Required("tunnel_id"): cv.string,
+        vol.Required("connector_entity"): cv.entity_id,
+        vol.Required("public_url"): vol.All(cv.url, vol.Match(r"^https://")),
+        vol.Required("body_contains"): vol.All(cv.string, vol.Length(min=1, max=256)),
+        vol.Optional("maintenance_entity"): cv.entity_id,
+    })},
     vol.Optional("tunnel_api_token", default=""): cv.string,
     vol.Optional("dispatch_probe_url", default=""): vol.Any("", cv.url),
     vol.Optional("website_dispatch_entity", default="automation.infrastructure_website_down_repair_and_dispatch"): cv.entity_id,
@@ -120,6 +130,7 @@ class AlertReceiver:
             self.state["incidents"][issue_id] = record
             await self.store.async_save(self.state)
             self.hass.bus.async_fire(EVENT, {**record, "dispatch": False, "first_open": False})
+            return True
 
     async def recover_origins(self, event):
         """Reuse fresh public-website observations; do not declare recovery from age."""
@@ -133,6 +144,9 @@ class AlertReceiver:
             if (state and state.state == "on" and time.time() - record["received_ts"] >= 300
                     and state.last_reported.timestamp() > record["received_ts"]
                     and time.time() - state.last_reported.timestamp() < 600):
+                if record["resource"] in self.config.get("verification_routes", {}):
+                    await self.verify_dispatch(record["issue_id"], record["first_received_ts"])
+                    continue
                 await self.resolve(record["issue_id"], f"Fresh public website probe {entity_id} is healthy.",
                                    state.last_reported.timestamp())
 
@@ -157,6 +171,91 @@ class AlertReceiver:
         except (ClientError, TimeoutError, ValueError):
             pass
         return None
+
+    async def public_origin(self, route):
+        """Read one configured HTTPS endpoint and require an uncached origin signature."""
+        url = URL(route["public_url"]).update_query(joanna_probe=uuid4().hex)
+        try:
+            async with async_get_clientsession(self.hass).get(
+                    url, headers={"Cache-Control": "no-cache"}, allow_redirects=False,
+                    timeout=ClientTimeout(total=8)) as response:
+                if response.status != 200:
+                    return f"http_{response.status}"
+                if (response.headers.get("CF-Cache-Status", "").upper() not in {"DYNAMIC", "BYPASS"}
+                        or response.headers.get("Age", "0") != "0"):
+                    return "unverified_cache"
+                data = bytearray()
+                async for chunk in response.content.iter_chunked(2048):
+                    data.extend(chunk)
+                    if route["body_contains"].encode() in data:
+                        return "healthy"
+                    if len(data) >= 32768:
+                        break
+        except (ClientError, TimeoutError, ValueError):
+            pass
+        return "unverified"
+
+    async def verify_dispatch(self, issue_id, opening=None, job_id=None):
+        """Verify one owned opening and read back its incident and Repairs registry entry."""
+        record = self.state["incidents"].get(issue_id)
+        if record and opening is None and job_id and record.get("delivery", {}).get("job_id") == job_id:
+            opening = record["first_received_ts"]
+        if not record or record["first_received_ts"] != opening:
+            return {"status": "opening_mismatch"}
+        resource = record["resource"]
+        route = self.config.get("verification_routes", {}).get(resource)
+        tunnel = record["alert_type"] == "tunnel_health_event"
+        if (not route or route["tunnel_id"] not in self.config["ops_tunnel_ids"] or not (
+                tunnel and resource == route["tunnel_id"] or record["alert_type"] == "real_origin_monitoring"
+                and resource in self.config["ops_hostnames"])):
+            return {"status": "unmapped"}
+        maintenance = route.get("maintenance_entity")
+        if maintenance and not self.hass.states.is_state(maintenance, "off"):
+            return {"status": "maintenance_hold"}
+        observed_at = time.time()
+        provider, origin = await asyncio.gather(
+            self.tunnel_health({"resource": route["tunnel_id"]}), self.public_origin(route))
+        connector = self.hass.states.get(route["connector_entity"])
+        connector_state = "unverified"
+        if connector and 0 <= time.time() - connector.last_reported.timestamp() < 180:
+            connector_state = connector.state
+        checks = {"tunnel": provider or "unverified", "connector": connector_state, "origin": origin}
+        if self.state["incidents"].get(issue_id) is not record:
+            return {"status": "observation_changed", "checks": checks}
+        if maintenance and not self.hass.states.is_state(maintenance, "off"):
+            return {"status": "maintenance_hold", "checks": checks}
+        if checks != {"tunnel": "healthy", "connector": "on", "origin": "healthy"}:
+            actionable = record["action"] == "open" and (
+                provider in {"down", "degraded", "inactive"} or connector_state == "off" or
+                origin in {"http_502", "http_503", "http_504", "http_530"})
+            return {"status": "fault_observed" if actionable else "unverified", "checks": checks}
+        def repair_open():
+            return ir.async_get(self.hass).async_get_issue("spook", "user_" + issue_id) is not None
+
+        was_open = record["action"] == "open"
+        stale_repair = not was_open and repair_open()
+        if was_open:
+            was_open = await self.resolve(issue_id, "Cloudflare reports the owned tunnel healthy, the local connector "
+                                          "is on, and public HTTPS returned the expected uncached origin response.", observed_at)
+        elif stale_repair:
+            self.hass.bus.async_fire(EVENT, {**record, "dispatch": False, "first_open": False})
+        # The automation removes the Repair asynchronously after the incident is saved.
+        for _ in range(20):
+            if not repair_open():
+                break
+            await asyncio.sleep(0.25)
+        current = self.state["incidents"].get(issue_id)
+        if not current or current["first_received_ts"] != opening or current["action"] != "resolve":
+            return {"status": "observation_changed", "checks": checks}
+        pending = repair_open()
+        status = "already_closed"
+        if pending:
+            status = "presentation_pending"
+        elif was_open:
+            status = "resolved"
+        elif stale_repair:
+            status = "repair_cleared"
+        return {"status": status, "checks": checks, "repair_open": pending, "opening": opening}
 
     async def dispatch_ready(self):
         """Defer dispatch while the local appliance is unreachable; consume no attempt."""
@@ -231,8 +330,12 @@ class AlertReceiver:
                 observed_at = time.time()
                 status = None
                 if owned and snapshot["alert_type"] == "tunnel_health_event":
-                    status = await self.tunnel_health(snapshot)
-                    if status == "healthy":
+                    if snapshot["resource"] in self.config.get("verification_routes", {}):
+                        verified = await self.verify_dispatch(issue_id, snapshot["first_received_ts"])
+                        status = verified.get("checks", {}).get("tunnel")
+                    else:
+                        status = await self.tunnel_health(snapshot)
+                    if status == "healthy" and snapshot["resource"] not in self.config.get("verification_routes", {}):
                         await self.resolve(issue_id, "Cloudflare Tunnel API reports healthy for the configured tunnel.", observed_at)
                 elif owned and snapshot["alert_type"] == "real_origin_monitoring":
                     entity = self.config["recovery_entities"].get(snapshot["resource"])
@@ -289,12 +392,20 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         return {key: value for key, value in receiver.state.items() if key != "incidents"} | {
             "open_incidents": [{"issue_id": record["issue_id"], "alert_type": record["alert_type"],
                                 "resource": record["resource"], "status": record["status"],
+                                "first_received_ts": record["first_received_ts"],
                                 "delivery": record.get("delivery", {}),
                                 "last_verification": record.get("last_verification", "not_checked")}
                                for record in receiver.state["incidents"].values() if record["action"] == "open"]}
 
     async def resolve(call: ServiceCall):
+        record = receiver.state["incidents"].get(call.data["issue_id"])
+        if (record and record["alert_type"] in {"real_origin_monitoring", "tunnel_health_event"}
+                and record["resource"] in receiver.config.get("verification_routes", {})):
+            raise ServiceValidationError("Use verify_dispatch with the incident ID and opening timestamp.")
         await receiver.resolve(call.data["issue_id"], call.data["verification"])
+
+    async def verify_dispatch(call: ServiceCall):
+        return await receiver.verify_dispatch(call.data["issue_id"], call.data.get("opening"), call.data.get("job_id"))
 
     async def reconcile(call: ServiceCall):
         return await receiver.reconcile()
@@ -306,6 +417,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         await receiver.delivery_result(call.data["issue_id"], call.data["attempt_id"],
                                        call.data["status"], call.data["job_id"])
 
+    async_register_admin_service(hass, DOMAIN, "verify_dispatch", verify_dispatch, schema=vol.Schema({
+        vol.Required("issue_id"): vol.All(cv.string, vol.Match(r"^cloudflare_[0-9a-f]{24}$")),
+        vol.Exclusive("opening", "identity"): vol.Coerce(float),
+        vol.Exclusive("job_id", "identity"): vol.All(cv.string, vol.Length(min=1, max=100)),
+    }), supports_response=SupportsResponse.ONLY)
     async_register_admin_service(hass, DOMAIN, "reconcile", reconcile, supports_response=SupportsResponse.OPTIONAL)
     async_register_admin_service(hass, DOMAIN, "claim_dispatch", claim_dispatch, schema=vol.Schema({
         vol.Required("issue_id"): cv.string, vol.Required("opening"): vol.Coerce(float),
