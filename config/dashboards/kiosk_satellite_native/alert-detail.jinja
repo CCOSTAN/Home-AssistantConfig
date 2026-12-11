@@ -1,0 +1,60 @@
+{% set selector = states('input_text.kitchen_kiosk_detail_view').split('|', 1) %}
+{% set view = selector[0] %}
+{% macro value(id, unit='') -%}
+{{ (states(id) ~ unit) if has_value(id) else 'Unavailable' }}
+{%- endmacro %}
+{% if view == 'weather' %}
+{% set alerts = state_attr('sensor.nws_alerts_alerts', 'Alerts') or [] %}
+{% set selected = namespace(alert=none, seen=[]) %}
+{% set ordered = namespace(items=[]) %}
+{% for a in alerts %}
+  {% set key = a.get('ID') or a.get('URL') or (a.get('Event','') ~ '|' ~ a.get('Expires','')) %}
+  {% if key not in selected.seen %}
+    {% set selected.seen = selected.seen + [key] %}
+    {% set rank = {'Extreme':0, 'Severe':1, 'Moderate':2, 'Minor':3}.get(a.get('Severity'),4) %}
+    {% set ordered.items = ordered.items + [(rank, a)] %}
+  {% endif %}
+{% endfor %}
+{% for rank, a in ordered.items | sort(attribute='0') %}
+  {% if (a.get('ID') or loop.index0) | string == selector[1] | default('') %}
+    {% set selected.alert = a %}
+  {% endif %}
+{% endfor %}
+{% set alert = selected.alert %}
+{% if alert %}
+## {{ alert.get('Event') or 'Weather alert' }}
+
+{{ alert.get('Headline') or '' }}
+
+{{ (alert.get('Description') or '') | regex_replace('https?://\S+', '') }}
+
+**Instructions**  {{ (alert.get('Instruction') or 'See the current NWS advisory.') | regex_replace('https?://\S+', '') }}
+{% else %}
+This advisory is no longer available.
+{% endif %}
+{% elif view == 'entry_points' %}
+## Open doors and windows
+
+{% for entry in expand('group.entry_points') | selectattr('state','eq','on') -%}
+- {{ entry.name }} · open since {{ as_local(entry.last_changed).strftime('%I:%M %p').lstrip('0') }}
+{% else %}
+All monitored entries are closed.
+{% endfor %}
+{% elif view in ['phyn','phyn_confirm'] %}
+## {{ 'Confirm water is safe to restore' if view == 'phyn_confirm' else 'Main valve · ' ~ value('valve.phyn_shutoff_valve') | replace('_',' ') }}
+
+{% for alert in states.binary_sensor if alert.entity_id.startswith('binary_sensor.garage_phyn_') and alert.entity_id.endswith('_alert') and alert.state == 'on' -%}
+- {{ alert.name }}
+{% endfor %}
+{% if view == 'phyn_confirm' and is_state('valve.phyn_shutoff_valve','closed') %}
+Check the source of the shutoff before restoring water. Close dismisses this request.
+{% endif %}
+{% elif view == 'hot_water' %}
+## {{ 'Heating now' if is_state('binary_sensor.rheem_wh_running','on') else ('Standing by' if is_state('binary_sensor.rheem_wh_running','off') else 'Heater status unavailable') }}
+
+**Mode**  {{ state_attr('water_heater.rheem_wh','operation_mode') or value('water_heater.rheem_wh') }}
+
+**Tank health**  {{ value('sensor.rheem_wh_tank_health','%') }}　 **Compressor**  {{ value('sensor.rheem_wh_compressor_health','%') }}
+
+**Diagnostics**  {{ value('sensor.rheem_wh_diagnostic_status') }}　 **Active alerts**  {{ value('sensor.rheem_wh_alert_count') }}
+{% endif %}

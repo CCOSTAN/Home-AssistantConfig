@@ -1,0 +1,20 @@
+# Selected states for the three native homes. Keep camera tokens, coordinates
+# and unrelated entity attributes out of the command input.
+{%- macro snapshot() -%}
+  {%- set sources = state_attr('sensor.office_kiosk_native_feed', 'sources') or [] -%}
+  {%- set extra = (state_attr('group.entry_points', 'entity_id') or []) | list +
+                 (state_attr('sensor.infra_dashboard_active_issue_count', 'active_entities') or []) | list -%}
+  {%- set ns = namespace(rows=[]) -%}
+  {%- set fields = ['friendly_name', 'entity_id', 'Alerts', 'items', 'issues', 'repair_count',
+                   'severity', 'active_entities', 'ship', 'sail_date', 'nights', 'port',
+                   'outage_started_at', 'grid_status'] -%}
+  {%- for id in (sources | list + extra) | unique -%}
+    {%- set obj = states[id] -%}
+    {%- if obj is not none -%}
+      {%- set attrs = dict(obj.attributes.items() | selectattr('0', 'in', fields)) -%}
+      {%- set ns.rows = ns.rows + [(id, dict(state=obj.state, entity_id=id,
+             last_changed=obj.last_changed.isoformat(), attributes=attrs))] -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {{- (dict(ns.rows) | to_json | base64_encode) | batch(8000) | map('join') | join(' ') -}}
+{%- endmacro -%}

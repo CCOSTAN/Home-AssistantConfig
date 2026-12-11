@@ -19,6 +19,9 @@ kiosk_satellite_apply_screen_policy:
       value_template: >-
         {{ not (allow_idle_screen_off | default(false))
            or is_state('light.' ~ node ~ '_screen' ~ suffix, 'on') }}
+    # Let the active driveway window own wake and camera priority, even during quiet hours.
+    - condition: template
+      value_template: "{{ not is_state('timer.kiosk_driveway_camera_display', 'active') }}"
     - service: switch.turn_on
       continue_on_error: true
       target:

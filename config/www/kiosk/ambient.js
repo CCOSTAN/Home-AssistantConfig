@@ -1,5 +1,5 @@
 /* Shared household kiosk notification model.
- * Kitchen, Upstairs, Office, Bedroom and Haven consume this one list.
+ * Kitchen, Office, Front Office, Bedroom and Haven consume this one list.
  * Add notification types in build(); keep ES5 syntax for older displays.
  * State and actions are data only; renderers decide presentation and interaction.
  * Issue #2029: seasonal accents follow the lighting mode, never a second calendar.
@@ -13,6 +13,15 @@
             if (predicate(values[index], index, values)) return index;
         }
         return -1;
+    }
+    function locationSince(value) {
+        // Household Places sensors switch from a clock time to DD/MM for older arrivals.
+        var parts = /^(\d{2})\/(\d{2})$/.exec(value);
+        if (!parts) return value;
+        var day = Number(parts[1]), month = Number(parts[2]);
+        var arrival = new Date(2000, month - 1, day, 12);
+        if (arrival.getMonth() !== month - 1 || arrival.getDate() !== day) return value;
+        return arrival.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     }
     function seasonal(states) {
         // Palette values follow scene/monthly_colors.yaml and Joanna's approved art.
@@ -51,17 +60,126 @@
         var wash = 'linear-gradient(115deg,' + rgba(colors[0], 0.14) + ',' +
             rgba(colors[Math.min(1, colors.length - 1)], 0.055) + ' 60%,' +
             rgba(colors[colors.length - 1], 0.10) + ')';
-        var art = '/local/kiosk/seasonal/' + mode + '.svg';
+        var artBase = '/local/kiosk/seasonal/' + mode;
+        var artVersion = mode === 'hanukkah' ? '?v=2' : '';
+        var art = artBase + '.svg' + artVersion;
+        // Blend onto the native banner's opaque surface. Flutter gradients
+        // have no browser card background underneath their transparent stops.
+        function surface(rgb, amount) {
+            return '#' + [23, 36, 49].map(function (base, i) {
+                return ('0' + Math.round(base + (rgb[i] - base) * amount).toString(16)).slice(-2);
+            }).join('');
+        }
         return {
             mode: mode,
+            native: {start: surface(colors[0], .19), end: surface(colors[colors.length - 1], .12), edge: surface(colors[0], .64)},
             label: labels[mode], art: art,
-            emblem: '/local/kiosk/seasonal/' + mode + '-emblem.svg',
+            emblem: artBase + '-emblem.svg' + artVersion,
             wash: wash,
             background: 'url("' + art + '") right 14px top 6px / 112px 64px no-repeat,' + wash,
             compactBackground: 'url("' + art + '") right 8px top 4px / 63px 36px no-repeat,' + wash,
             edge: 'inset 0 2px 0 ' + rgba(colors[0], 0.75)
         };
     }
+    // The two Echo Shows share a URL. Ask the native app which physical display is rendering.
+    var displayName = '';
+    var nextIdentityRead = 0;
+    function onDisplay(name) {
+        var bridge = root.kioskSatellite;
+        if (!bridge || typeof bridge.getDeviceInfo !== 'function') return false;
+        if (!displayName && Date.now() >= nextIdentityRead) {
+            nextIdentityRead = Date.now() + 30000;
+            bridge.getDeviceInfo().then(function (info) {
+                displayName = info && info.name || '';
+            }, function () { /* Retry on a later card refresh. */ });
+        }
+        return displayName === name;
+    }
+
+    function compactPowerNotice(states, rackDisplay, householdDisplay, gridNotice, knownDisplay) {
+        var matches = function (name) { return knownDisplay ? knownDisplay === name : onDisplay(name); };
+        if (matches(householdDisplay)) return gridNotice;
+        if (!matches(rackDisplay)) return null;
+        var remaining = [];
+        [
+            ['Eaton 550', 'sensor.office_ups_eaton_550'],
+            ['CyberPower', 'sensor.office_ups_cyberpower'],
+            ['Garage', 'sensor.garage_ups']
+        ].forEach(function (ups) {
+            var status = states[ups[1] + '_status_data'];
+            if (!status || String(status.state).toUpperCase().split(/\s+/).indexOf('OB') === -1) return;
+            var runtime = states[ups[1] + '_battery_runtime'];
+            var raw = runtime && runtime.state;
+            var seconds = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+            var estimate = 'no estimate';
+            if (isFinite(seconds) && seconds >= 0) {
+                estimate = seconds > 0 && seconds < 60 ? '<1 min' : Math.floor(seconds / 60) + ' min';
+            }
+            remaining.push(ups[0] + ' \u00b7 ' + estimate);
+        });
+        if (!remaining.length) return null;
+        return {
+            kicker: 'UPS ON BATTERY',
+            title: remaining[0],
+            detail: remaining.length > 1 ? remaining.slice(1).join('   /   ') : 'Estimated time remaining',
+            icon: 'mdi:battery-clock-outline',
+            accent: '#ffb74d'
+        };
+    }
+
+    function withSystemsIssues(items, states, display, knownDisplay) {
+        if (knownDisplay ? knownDisplay !== display : !onDisplay(display)) return items;
+        var rollup = states['sensor.infra_dashboard_active_issue_count'];
+        var count = Number(rollup && rollup.state);
+        if (!(count > 0)) return items;
+        var attributes = rollup.attributes;
+        var issues = [];
+        function add(title, detail, source, severity) {
+            issues.push({
+                kicker: 'SYSTEMS · ' + count + (count === 1 ? ' ACTIVE ISSUE' : ' ACTIVE ISSUES'),
+                title: title, detail: detail, moreInfo: source,
+                icon: 'mdi:alert-circle-outline',
+                accent: (severity || attributes.severity) === 'warning' ? '#ffbe58' : '#ff817c'
+            });
+        }
+        (attributes.active_entities || []).forEach(function (id) {
+            var source = states[id];
+            var attrs = source && source.attributes || {};
+            if (id === 'sensor.bearclaw_scheduled_job_health' && Array.isArray(attrs.issues) && attrs.issues.length) {
+                attrs.issues.forEach(function (job) {
+                    var failures = Number(job.failureStreak) || 0;
+                    var status = job.severity === 'warning' ? 'Scheduled job warning' : 'Scheduled job error';
+                    add(job.label || 'Scheduled job', failures > 1 ? status + ' · ' + failures + ' consecutive failures' : status, id, job.severity);
+                });
+            } else {
+                var title = attrs.friendly_name || id.split('.').pop().replace(/_/g, ' ');
+                var status = source && source.state;
+                var detail = !status || status === 'unavailable' || status === 'unknown' ? 'Telemetry unavailable'
+                    : id.indexOf('binary_sensor.') === 0 ? 'Review in Systems Overview' : 'Status · ' + status.replace(/_/g, ' ');
+                add(title, detail, id);
+            }
+        });
+        var repairs = Number(attributes.repair_count);
+        if (repairs > 0) add('Home Assistant Repairs', repairs + (repairs === 1 ? ' repair to review' : ' repairs to review'), 'sensor.active_issues');
+        if (!issues.length) add('Systems needs attention', 'Review the active issues in Systems Overview', rollup.entity_id);
+        var household = items.filter(function (item) { return item.icon !== 'mdi:check-circle-outline' || item.kicker !== 'HOUSEHOLD'; });
+        if (!household.length) return issues;
+        var rotation = [];
+        for (var i = 0; i < Math.max(issues.length, household.length); i++) {
+            rotation.push(issues[i % issues.length], household[i % household.length]);
+        }
+        return rotation;
+    }
+    function withPowerNotice(items, outage) {
+        if (!outage) return items;
+        var active = items.filter(function (item) {
+            return item.kicker !== 'HOUSEHOLD' || item.icon !== 'mdi:check-circle-outline';
+        });
+        var rotation = [];
+        active.forEach(function (item) { rotation.push(outage, item); });
+        return rotation.length ? rotation : [outage];
+    }
+
     function build(states, now) {
         var _a, _b, _c, _f, _g, _h, _j, _k, _l;
         now = now || new Date();
@@ -289,7 +407,7 @@
                 }
             });
         }
-        var weekday = now.toLocaleDateString('en-US', { weekday: 'short' });
+        var weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][now.getDay()];
         if (['Wed', 'Sun'].indexOf(weekday) >= 0 && state('input_boolean.garbage_cans_out') !== 'on') {
             items.push({
                 kicker: 'TODAY',
@@ -428,7 +546,7 @@
                 items.push({
                     kicker: 'FAMILY LOCATION',
                     title: "".concat(name, " - ").concat(location || pretty(personState)),
-                    detail: "Since ".concat(since),
+                    detail: "Since ".concat(locationSince(since)),
                     icon: 'mdi:map-marker-account-outline',
                     accent: '#6a1b9a',
                     action: {
@@ -449,5 +567,5 @@
         }
         return { items: items, state: state, valid: valid, pretty: pretty, dateKey: dateKey, cleanAlertText: cleanAlertText, alertSection: alertSection, limitAlertText: limitAlertText, uniqueWeatherAlerts: uniqueWeatherAlerts, phynAlerts: phynAlerts, rheemProblem: rheemProblem };
     }
-    root.BearStoneKioskAmbient = { version: '1.2.1', seasonal: seasonal, dependencies: ["sensor.holiday_lighting_mode", "binary_sensor.garage_phyn_battery_alert", "binary_sensor.garage_phyn_freeze_warning_alert", "binary_sensor.garage_phyn_high_pressure_alert", "binary_sensor.garage_phyn_leak_alert", "binary_sensor.garage_phyn_offline_leak_shutoff_alert", "binary_sensor.garage_phyn_pinhole_leak_alert", "binary_sensor.garage_phyn_recurring_flow_alert", "binary_sensor.garage_phyn_temperature_alert", "valve.phyn_shutoff_valve", "sensor.phyn_current_water_pressure", "sensor.phyn_average_water_flow_rate", "sensor.nws_alerts_alerts", "group.garage_doors", "group.entry_points", "group.locks", "binary_sensor.front_door_packages_present", "sensor.rheem_wh_available_hot_water", "sensor.rheem_wh_alert_count", "sensor.rheem_wh_diagnostic_status", "binary_sensor.rheem_wh_problem", "binary_sensor.rheem_wh_active_alert", "binary_sensor.rheem_wh_telemetry_stale", "binary_sensor.rheem_wh_running", "sensor.rheem_wh_tank_health", "sensor.rheem_wh_compressor_health", "water_heater.rheem_wh", "light.sink", "input_boolean.garbage_cans_out", "input_datetime.water_delivery_date", "sensor.water_softener_salt_days_since_last_add", "sensor.water_softener_salt_average_days_between_refills", "sensor.spaceship_battery_level", "switch.spaceship_charge", "input_datetime.tesla_model_y_last_garage_close", "input_datetime.tesla_model_y_plug_in_snooze_until", "sensor.next_booked_cruise_countdown", "sensor.kiosk_recent_personal_records", "sensor.kiosk_recent_phone_notifications", "person.carlo", "person.stacey", "person.justin", "person.paige", "sensor.carlo_location_display", "sensor.stacey_location_display", "sensor.justin_location_display", "sensor.paige_location_display", "binary_sensor.kiosk_rain_radar_weather_event", "binary_sensor.kiosk_rain_radar_active", "timer.kitchen_kiosk_radar_display", "input_text.kitchen_kiosk_detail_view", "timer.kitchen_kiosk_detail_display", "sensor.kiosk_active_camera_view", "camera.frontdoorbell"], build: build };
+    root.BearStoneKioskAmbient = { version: '1.3.2', compactPowerNotice: compactPowerNotice, withPowerNotice: withPowerNotice, withSystemsIssues: withSystemsIssues, seasonal: seasonal, dependencies: ["sensor.holiday_lighting_mode", "binary_sensor.garage_phyn_battery_alert", "binary_sensor.garage_phyn_freeze_warning_alert", "binary_sensor.garage_phyn_high_pressure_alert", "binary_sensor.garage_phyn_leak_alert", "binary_sensor.garage_phyn_offline_leak_shutoff_alert", "binary_sensor.garage_phyn_pinhole_leak_alert", "binary_sensor.garage_phyn_recurring_flow_alert", "binary_sensor.garage_phyn_temperature_alert", "valve.phyn_shutoff_valve", "sensor.phyn_current_water_pressure", "sensor.phyn_average_water_flow_rate", "sensor.nws_alerts_alerts", "group.garage_doors", "group.entry_points", "group.locks", "binary_sensor.front_door_packages_present", "sensor.rheem_wh_available_hot_water", "sensor.rheem_wh_alert_count", "sensor.rheem_wh_diagnostic_status", "binary_sensor.rheem_wh_problem", "binary_sensor.rheem_wh_active_alert", "binary_sensor.rheem_wh_telemetry_stale", "binary_sensor.rheem_wh_running", "sensor.rheem_wh_tank_health", "sensor.rheem_wh_compressor_health", "water_heater.rheem_wh", "light.sink", "input_boolean.garbage_cans_out", "input_datetime.water_delivery_date", "sensor.water_softener_salt_days_since_last_add", "sensor.water_softener_salt_average_days_between_refills", "sensor.spaceship_battery_level", "switch.spaceship_charge", "input_datetime.tesla_model_y_last_garage_close", "input_datetime.tesla_model_y_plug_in_snooze_until", "sensor.next_booked_cruise_countdown", "sensor.kiosk_recent_personal_records", "sensor.kiosk_recent_phone_notifications", "person.carlo", "person.stacey", "person.justin", "person.paige", "sensor.carlo_location_display", "sensor.stacey_location_display", "sensor.justin_location_display", "sensor.paige_location_display", "binary_sensor.kiosk_rain_radar_weather_event", "binary_sensor.kiosk_rain_radar_active", "timer.kitchen_kiosk_radar_display", "input_text.kitchen_kiosk_detail_view", "timer.kitchen_kiosk_detail_display", "sensor.kiosk_active_camera_view", "camera.frontdoorbell"], build: build };
 }(window));

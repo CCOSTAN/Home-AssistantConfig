@@ -13,7 +13,8 @@
 {% macro satellite_status(node, expected_path, suffix='', check_foreground=false, include_update=false) -%}
   {% set invalid = ['unknown', 'unavailable', 'none', ''] %}
   {% set screenshot = as_timestamp(states('sensor.' ~ node ~ '_last_screenshot' ~ suffix), 0) %}
-  {% set page = states('sensor.' ~ node ~ '_current_page' ~ suffix) %}
+  {% set native = expected_path.startswith('ks://dashboard/') %}
+  {% set page = states('sensor.' ~ node ~ ('_native_dashboard' if native else '_current_page') ~ suffix) %}
   {% set remote_admin = states('sensor.' ~ node ~ '_remote_admin' ~ suffix) %}
   {% set app = states('sensor.' ~ node ~ '_foreground_app' ~ suffix) if check_foreground else 'me.jxl.kiosk_satellite' %}
   {% set battery = states('sensor.' ~ node ~ '_battery' ~ suffix) | float(0) %}
@@ -21,7 +22,7 @@
     offline
   {% elif page in invalid or remote_admin in invalid or app in invalid %}
     telemetry unavailable
-  {% elif expected_path not in page %}
+  {% elif (native and page != expected_path) or (not native and expected_path not in page) %}
     page drift
   {% elif app != 'me.jxl.kiosk_satellite' %}
     app drift
@@ -53,8 +54,8 @@
 
 {% macro attention_devices() -%}
   {% set ns = namespace(items=[]) %}
-  {% for room in ['Bedroom', 'Kitchen', 'Upstairs', 'Office'] %}
-    {% if is_state('binary_sensor.' ~ (room | lower) ~ '_kiosk_needs_attention', 'on') %}
+  {% for room in ['Bedroom', 'Kitchen', 'Office', 'Front Office'] %}
+    {% if is_state('binary_sensor.' ~ (room | lower | replace(' ', '_')) ~ '_kiosk_needs_attention', 'on') %}
       {% set ns.items = ns.items + [room] %}
     {% endif %}
   {% endfor %}
@@ -65,9 +66,9 @@
 {# Followers first; keep the fleet leader available to coordinate updates. #}
 {% macro satellite_devices() -%}
   {{ [
-    {'key': 'upstairs-show', 'name': 'Upstairs Show', 'manage_volume': false, 'allow_idle_screen_off': true, 'node': 'upstairs_show', 'suffix': '', 'path': '/dashboard-kiosk-satellite-staging/echo-show5'},
-    {'key': 'office-show', 'name': 'Office Show', 'manage_volume': false, 'allow_idle_screen_off': true, 'node': 'office_show', 'suffix': '', 'path': '/dashboard-kiosk-satellite-staging/echo-show5'},
-    {'key': 'kitchen-show', 'name': 'Kitchen Show', 'manage_volume': true, 'allow_idle_screen_off': true, 'node': 'kitchen_show', 'suffix': '', 'path': '/dashboard-kiosk-satellite-staging/home'}
+    {'key': 'office-show', 'name': 'Office Show', 'manage_volume': false, 'allow_idle_screen_off': true, 'node': 'office_show', 'suffix': '', 'path': 'ks://dashboard/office-rack'},
+    {'key': 'front-office-show', 'name': 'Front Office Show', 'manage_volume': false, 'allow_idle_screen_off': true, 'node': 'front_office_show', 'suffix': '', 'path': 'ks://dashboard/front-office'},
+    {'key': 'kitchen-show', 'name': 'Kitchen Show', 'manage_volume': true, 'allow_idle_screen_off': true, 'node': 'kitchen_show', 'suffix': '', 'path': 'ks://dashboard/kitchen'}
   ] | to_json }}
 {%- endmacro %}
 

@@ -3,7 +3,7 @@
 # For more info visit https://www.vcloudinfo.com/click-here
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
-# Kiosk Driveway Camera Takeover - Wake and coordinate both displays
+# Kiosk Driveway Camera Takeover - Wake household displays for driveway occupancy
 #  Shows the live Driveway feed for the shorter of occupancy or ten minutes.
 # -------------------------------------------------------------------
 # Notes: Garage and Front Door remain higher-priority camera states.
@@ -13,9 +13,10 @@
 kiosk_driveway_camera_takeover:
   alias: "Kiosks - Show Driveway Camera"
   description: >-
-    Show the Driveway camera on Kitchen and Bedroom until Frigate occupancy
+    Show the Driveway camera on the household displays until Frigate driveway person and car occupancy
     clears or ten minutes elapse, while preserving higher-priority cameras.
-  mode: restart
+  mode: single
+  max_exceeded: silent
   variables:
     bedroom_screen_was_on: "{{ is_state('switch.alarm_panel_1_screen', 'on') }}"
     bedroom_screensaver_was_active: >-
@@ -31,17 +32,10 @@ kiosk_driveway_camera_takeover:
     - delay: "00:00:01"
     - parallel:
         - sequence:
-            - if:
-                - condition: state
-                  entity_id: binary_sensor.driveway_zone_car_occupancy
-                  state: "on"
-              then:
-                - wait_for_trigger:
-                    - platform: state
-                      entity_id: binary_sensor.driveway_zone_car_occupancy
-                      to: "off"
-                  timeout: "00:10:00"
-                  continue_on_timeout: true
+            - wait_template: >-
+                {{ not is_state('binary_sensor.driveway_zone_car_occupancy', 'on')
+                   and not is_state('binary_sensor.driveway_walkup_person_occupancy', 'on') }}
+              timeout: "00:10:00"
             - service: timer.cancel
               target:
                 entity_id: timer.kiosk_driveway_camera_display
@@ -53,35 +47,14 @@ kiosk_driveway_camera_takeover:
                     state: active
                 sequence:
                   - parallel:
-                      - service: automation.trigger
+                      - service: script.kitchen_kiosk_apply_camera_policy
                         continue_on_error: true
-                        target:
-                          entity_id: automation.kitchen_kiosk_satellite_show_garage_camera
-                        data:
-                          skip_condition: true
-                      - service: switch.turn_on
+                      - action: script.kiosk_wake_bedroom_for_camera
                         continue_on_error: true
-                        target:
-                          entity_id: switch.alarm_panel_1_screen
-                      - service: switch.turn_off
-                        continue_on_error: true
-                        target:
-                          entity_id: switch.alarm_panel_1_screensaver
-                      - service: button.press
-                        continue_on_error: true
-                        target:
-                          entity_id: button.alarm_panel_1_trigger_motion_activity
-                      - service: button.press
-                        continue_on_error: true
-                        target:
-                          entity_id: button.alarm_panel_1_bring_to_foreground
-                  - delay: "00:00:45"
-    - service: automation.trigger
+                  - wait_template: "{{ not is_state('timer.kiosk_driveway_camera_display', 'active') }}"
+                    timeout: "00:00:45"
+    - service: script.kitchen_kiosk_apply_camera_policy
       continue_on_error: true
-      target:
-        entity_id: automation.kitchen_kiosk_satellite_show_garage_camera
-      data:
-        skip_condition: true
     - if:
         - condition: state
           entity_id: sensor.kiosk_active_camera_view

@@ -1,0 +1,182 @@
+{
+  "type": "box",
+  "shell": false,
+  "fill": {
+    "gradient": {
+      "begin": "topLeft",
+      "end": "bottomRight",
+      "colors": [
+        "=entity.attributes.palette.start ?? '#172431'",
+        "=entity.attributes.palette.end ?? '#172431'"
+      ]
+    }
+  },
+  "radius": 12,
+  "padding": [
+    5,
+    9
+  ],
+  "child": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "text",
+        "visible": "=entity.state != 'ready'",
+        "text": "Waiting for household notices",
+        "size": 21,
+        "color": "#d8e4ed"
+      },
+      {
+        "type": "repeat",
+        "visible": "=entity.state == 'ready'",
+        "items": "=[entity.attributes.items[(floor(now.ms / 60000) * 6 + floor(now.second / 10)) % len(entity.attributes.items)]]",
+        "as": "slide",
+        "template": {
+          "type": "row",
+          "gap": "=config.large ? 12 : 8",
+          "align": "center",
+          "fill": true,
+          "children": [
+            {
+              "type": "box",
+              "width": "=config.large ? 5 : 3",
+              "radius": 4,
+              "fill": "=slide.nativeAccent ?? slide.accent",
+              "height": "=config.large ? 132 : 100"
+            },
+            {
+              "type": "column",
+              "fill": false,
+              "gap": 2,
+              "align": "stretch",
+              "justify": "center",
+              "children": [
+                {
+                  "type": "row",
+                  "gap": 6,
+                  "align": "center",
+                  "children": [
+                    {
+                      "type": "box",
+                      "width": "=config.large ? 34 : 27",
+                      "height": "=config.large ? 34 : 27",
+                      "align": "center",
+                      "radius": 7,
+                      "fill": "#223342",
+                      "child": {
+                        "type": "icon",
+                        "icon": "=slide.icon",
+                        "color": "=slide.nativeAccent ?? slide.accent",
+                        "size": "=config.large ? 27 : 19"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "=slide.kicker",
+                      "size": "=config.large ? 25 : 18",
+                      "weight": "bold",
+                      "color": "#aed4dd",
+                      "max_lines": 1,
+                      "flex": 1,
+                      "line_height": 1.05
+                    },
+                    {
+                      "type": "icon",
+                      "icon": "mdi:chevron-right",
+                      "size": "=config.large ? 25 : 18",
+                      "color": "#bcd0de"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "=slide.title",
+                  "size": "=config.large ? (len(slide.title) > 38 ? 37 : 53) : (len(slide.title) > 35 ? 28 : 36)",
+                  "weight": "bold",
+                  "color": "#ecf1f6",
+                  "max_lines": 2,
+                  "line_height": 1.03
+                },
+                {
+                  "type": "text",
+                  "text": "=slide.detail",
+                  "size": "=config.large ? (len(slide.detail) > 59 ? 26 : 36) : (len(slide.detail) > 48 ? 18 : 24)",
+                  "weight": "semibold",
+                  "color": "#c7d5df",
+                  "max_lines": "=config.large || len(slide.title) > 35 ? 2 : 3",
+                  "line_height": 1.06
+                }
+              ],
+              "flex": 1
+            },
+            {
+              "type": "image",
+              "src": "='asset:seasons/' + entity.attributes.season + '.png'",
+              "width": "=config.large ? 180 : 106",
+              "height": "=config.large ? 115 : 72",
+              "fit": "contain"
+            }
+          ]
+        }
+      },
+      {
+        "type": "image",
+        "src": "=state('sensor.dashboard_holiday_animation')",
+        "width": 94,
+        "height": 58,
+        "fit": "contain",
+        "position": {
+          "right": 4,
+          "top": 1
+        },
+        "visible": "=config.large && state('sensor.dashboard_holiday_animation') != 'none' && state('sensor.dashboard_holiday_animation') != 'unknown' && state('sensor.dashboard_holiday_animation') != 'unavailable' && state('sensor.dashboard_holiday_animation') != null && ((floor(now.ms / 60000) * 60 + now.second) % 90) < 5"
+      },
+      {
+        "type": "row",
+        "position": {
+          "left": 0,
+          "bottom": 0
+        },
+        "visible": "=config.large && state('sensor.dashboard_holiday_animation') != 'none' && state('sensor.dashboard_holiday_animation') != 'unknown' && state('sensor.dashboard_holiday_animation') != 'unavailable' && state('sensor.dashboard_holiday_animation') != null && attr('sensor.dashboard_holiday_animation','pass_url') && ((floor(now.ms / 60000) * 60 + now.second) % 90) >= 12 && ((floor(now.ms / 60000) * 60 + now.second) % 90) < 17",
+        "children": [
+          {
+            "type": "box",
+            "width": "=(((floor(now.ms / 60000) * 60 + now.second) % 90) - 12) * 185",
+            "height": 1,
+            "animate": 850
+          },
+          {
+            "type": "image",
+            "src": "=attr('sensor.dashboard_holiday_animation','pass_url')",
+            "width": 112,
+            "height": 92,
+            "fit": "contain"
+          }
+        ]
+      },
+      {
+        "type": "image",
+        "src": "=attr('sensor.dashboard_holiday_animation','peek_url')",
+        "width": 170,
+        "height": 120,
+        "fit": "contain",
+        "position": {
+          "right": 8,
+          "bottom": 0
+        },
+        "visible": "=config.large && state('sensor.dashboard_holiday_animation') != 'none' && state('sensor.dashboard_holiday_animation') != 'unknown' && state('sensor.dashboard_holiday_animation') != 'unavailable' && state('sensor.dashboard_holiday_animation') != null && attr('sensor.dashboard_holiday_animation','peek_url') && ((floor(now.ms / 60000) * 60 + now.second) % 90) >= 45 && ((floor(now.ms / 60000) * 60 + now.second) % 90) < 50"
+      }
+    ]
+  },
+  "border": "=entity.attributes.palette.edge ?? '#172431'",
+  "border_width": 1,
+  "tap": {
+    "action": "perform-action",
+    "perform_action": "script.kiosk_native_notice_tap",
+    "data": {
+      "room": "=config.room",
+      "notice_id": "=entity.attributes.items[(floor(now.ms / 60000) * 6 + floor(now.second / 10)) % len(entity.attributes.items)].notice_id"
+    }
+  },
+  "clip": true
+}

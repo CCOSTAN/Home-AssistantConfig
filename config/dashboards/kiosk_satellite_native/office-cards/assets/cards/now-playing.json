@@ -1,0 +1,61 @@
+{
+  "type": "box",
+  "fill": "#14272a",
+  "radius": 8,
+  "padding": [
+    3,
+    6
+  ],
+  "child": {
+    "type": "row",
+    "align": "center",
+    "gap": 7,
+    "fill": true,
+    "children": [
+      {
+        "type": "image",
+        "src": "='/api/image_proxy/image.living_room_nest_music_art?v=' + attr('sensor.living_room_nest_now_playing','revision')",
+        "width": 88,
+        "height": 88,
+        "fit": "contain",
+        "radius": 4
+      },
+      {
+        "type": "column",
+        "flex": 1,
+        "align": "stretch",
+        "justify": "center",
+        "gap": 1,
+        "children": [
+          {
+            "type": "text",
+            "text": "=attr('sensor.living_room_nest_now_playing','heading') ?? 'Now Playing'",
+            "size": "=config.large ? 15 : 20",
+            "color": "#8ed4c6",
+            "weight": "bold",
+            "max_lines": 1,
+            "line_height": 1.0
+          },
+          {
+            "type": "text",
+            "text": "=attr('sensor.living_room_nest_now_playing','title')",
+            "size": "=config.large ? 32 : (len(attr('sensor.living_room_nest_now_playing','title')) > 27 ? 32 : 40)",
+            "color": "#f4f6f4",
+            "weight": "bold",
+            "max_lines": 2,
+            "line_height": 1.0
+          },
+          {
+            "type": "text",
+            "text": "=attr('sensor.living_room_nest_now_playing','artist')",
+            "size": "=config.large ? 22 : 26",
+            "color": "#c0d4d1",
+            "weight": "semibold",
+            "max_lines": 1,
+            "line_height": 1.0
+          }
+        ]
+      }
+    ]
+  }
+}

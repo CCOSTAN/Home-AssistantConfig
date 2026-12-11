@@ -1,0 +1,32 @@
+{
+  "type": "box",
+  "shell": false,
+  "fill": "#142431",
+  "padding": 17,
+  "radius": 12,
+  "child": {
+    "type": "column",
+    "justify": "center",
+    "align": "stretch",
+    "gap": 8,
+    "children": [
+      {
+        "type": "text",
+        "text": "Next hour",
+        "size": 27,
+        "color": "#aed4dd",
+        "weight": "semibold",
+        "line_height": 1.08
+      },
+      {
+        "type": "text",
+        "text": "=entity.unavailable ? 'Forecast unavailable' : entity.state",
+        "size": "=len(entity.state) > 68 ? 29 : 37",
+        "color": "#eef2f6",
+        "weight": "semibold",
+        "max_lines": 6,
+        "line_height": 1.12
+      }
+    ]
+  }
+}

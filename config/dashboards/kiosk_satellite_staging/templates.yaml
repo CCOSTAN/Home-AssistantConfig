@@ -17,9 +17,11 @@
 kiosk_ambient_alerts:
   variables:
     compact: false
+    systems_display: null
+    powerwall_display: null
     radar_footer: false
     read_only: false
-    power_outage: null
+    power_outage: !include /config/dashboards/shared/partials/power_outage_message.yaml
   show_icon: false
   show_name: false
   show_state: false
@@ -44,11 +46,16 @@ kiosk_ambient_alerts:
         const radarFooter = variables.radar_footer && state('binary_sensor.kiosk_rain_radar_active') === 'on'
           && state('sensor.kiosk_active_camera_view') === 'none';
         const forecast = state('sensor.pirateweather_minutely_summary');
-        let items = feed.items;
-        if (variables.power_outage) {
+        let items = variables.systems_display && model.withSystemsIssues
+          ? model.withSystemsIssues(feed.items, states, variables.systems_display)
+          : feed.items;
+        const outage = variables.powerwall_display
+          ? model.compactPowerNotice?.(states, variables.systems_display, variables.powerwall_display, variables.power_outage)
+          : variables.power_outage;
+        if (outage) {
           // An outage replaces the idle all-clear and shares air time with active slides.
           const active = items.filter(item => item.kicker !== 'HOUSEHOLD' || item.icon !== 'mdi:check-circle-outline');
-          items = active.length ? active.flatMap(item => [variables.power_outage, item]) : [variables.power_outage];
+          items = active.length ? active.flatMap(item => [outage, item]) : [outage];
         }
         const detailValue = valid(state('input_text.kitchen_kiosk_detail_view'))
           ? state('input_text.kitchen_kiosk_detail_view')
@@ -252,6 +259,13 @@ kiosk_ambient_alerts:
           `;
         };
 
+        // A wrapped headline gets two lines; a single-line headline leaves two for detail.
+        const textWidth = this.clientWidth - 28; // compact slide padding, both sides
+        const measure = variables.compact && (this._kioskTextMeasure ||= document.createElement('canvas').getContext('2d'));
+        if (measure) measure.font = '700 34px ' + getComputedStyle(this).fontFamily;
+        const wrapsHeadline = title => measure && (textWidth > 0
+          ? measure.measureText(String(title)).width > textWidth - 4
+          : String(title).length > 28);
         const secondsPerSlide = 10;
         const duration = items.length * secondsPerSlide;
         const phase = Math.floor(now.getTime() / 1000) % duration;
@@ -267,6 +281,13 @@ kiosk_ambient_alerts:
             }))
             .sort((left, right) => right.opacity - left.opacity);
           const activeItem = items[visibleSlides[0]?.index ?? 0] || items[0];
+          if (activeItem?.moreInfo) {
+            event.stopPropagation();
+            this.dispatchEvent(new CustomEvent('hass-more-info', {
+              bubbles: true, composed: true, detail: {entityId: activeItem.moreInfo}
+            }));
+            return;
+          }
           if (!activeItem?.action) return;
           event.stopPropagation();
           callScript(activeItem.action.service, activeItem.action.data);
@@ -357,19 +378,37 @@ kiosk_ambient_alerts:
               overflow: hidden;
             }
             .kitchen-ambient-rotator.compact .kitchen-ambient-slide {
-              grid-template-columns: 44px minmax(0, 1fr);
-              gap: 10px;
-              padding: 8px 12px;
+              grid-template-columns: 20px minmax(0, 1fr);
+              grid-template-areas: 'icon kicker' 'title title' 'detail detail';
+              align-content: center;
+              gap: 2px 7px;
+              padding: 4px 14px;
             }
             .kitchen-ambient-rotator.compact .kitchen-ambient-icon {
-              width: 44px;
-              height: 44px;
-              border-radius: 12px;
+              width: 20px;
+              height: 20px;
+              background: transparent;
             }
-            .kitchen-ambient-rotator.compact .kitchen-ambient-icon ha-icon { --mdc-icon-size: 30px; }
-            .kitchen-ambient-rotator.compact .kitchen-ambient-kicker { font-size: 12px; letter-spacing: 0.06em; }
-            .kitchen-ambient-rotator.compact .kitchen-ambient-title { margin-top: 2px; font-size: 24px; line-height: 1.05; }
-            .kitchen-ambient-rotator.compact .kitchen-ambient-detail { margin-top: 3px; font-size: 16px; line-height: 1.15; -webkit-line-clamp: 2; }
+            .kitchen-ambient-rotator.compact .kitchen-ambient-icon,
+            .kitchen-ambient-rotator.compact .kitchen-ambient-kicker {
+              color: #e1e7ee;
+              color: color-mix(in srgb, var(--accent) 45%, white);
+            }
+            .kitchen-ambient-rotator.compact .kitchen-ambient-icon ha-icon { --mdc-icon-size: 20px; }
+            .kitchen-ambient-rotator.compact .kitchen-ambient-copy { display: contents; }
+            .kitchen-ambient-rotator.compact .kitchen-ambient-kicker {
+              grid-area: kicker; text-align: left; font-size: 16px; line-height: 1.1; letter-spacing: 0.04em;
+              overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+            }
+            .kitchen-ambient-rotator.compact .kitchen-ambient-title {
+              grid-area: title; text-align: left; margin: 0; font-size: 34px; line-height: 1.02; -webkit-line-clamp: 1;
+            }
+            .kitchen-ambient-rotator.compact .kitchen-ambient-detail {
+              grid-area: detail; text-align: left; margin: 0; font-size: 22px; line-height: 1.08;
+              color: #dbe3ed; -webkit-line-clamp: 2;
+            }
+            .kitchen-ambient-rotator.compact .long-headline .kitchen-ambient-title { font-size: 30px; -webkit-line-clamp: 2; }
+            .kitchen-ambient-rotator.compact .long-headline .kitchen-ambient-detail { -webkit-line-clamp: 1; }
             .kitchen-detail-overlay {
               position: fixed;
               inset: 0;
@@ -629,7 +668,7 @@ kiosk_ambient_alerts:
           <div class="kitchen-ambient-rotator ${variables.compact ? 'compact' : ''} ${seasonal.mode !== 'standard' ? 'seasonal' : ''}" style=${detailActive ? 'visibility:hidden' : ''} @touchend=${handleAmbientTap} @click=${handleAmbientTap}>
             ${items.map((item, index) => html`
               <div
-                class="kitchen-ambient-slide ${items.length === 1 ? 'single' : ''}"
+                class="kitchen-ambient-slide ${items.length === 1 ? 'single' : ''} ${wrapsHeadline(item.title) ? 'long-headline' : ''}"
                 style="--accent:${item.accent};--title-size:${String(item.title || '').length > 58 ? '40px' : String(item.title || '').length > 38 ? '46px' : '52px'};animation-duration:${duration}s;animation-delay:${index * secondsPerSlide - phase}s"
               >
                 <div class="kitchen-ambient-icon"><ha-icon .icon=${item.icon}></ha-icon></div>
@@ -759,7 +798,7 @@ kiosk_echo5_clock:
         const value = states[variables.date_entity]?.state || '';
         if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
         return new Date(`${value}T12:00:00`).toLocaleDateString('en-US', {
-          weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
+          weekday: 'short', month: 'short', day: 'numeric'
         });
       ]]]
   styles:
@@ -791,7 +830,7 @@ kiosk_echo5_clock:
         - justify-self: start
         - text-align: left
         - white-space: normal
-        - font-size: 14px
-        - line-height: 1.3
-        - font-weight: 500
-        - color: var(--secondary-text-color)
+        - font-size: 30px
+        - line-height: 1.1
+        - font-weight: 600
+        - color: var(--primary-text-color)

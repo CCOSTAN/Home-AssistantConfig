@@ -1,0 +1,215 @@
+######################################################################
+# @CCOSTAN - Follow Me on X
+# For more info visit https://www.vcloudinfo.com/click-here
+# Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
+# -------------------------------------------------------------------
+# Native Show Dashboards - Shared notices and event routing for the three Shows
+# Related Issue: 2108
+# Video: https://youtu.be/V_PRWiziB6s
+# Guide: https://www.vcloudinfo.com/2026/12/kiosk-satellite-native-dashboards-echo-show.html
+# -------------------------------------------------------------------
+# The first poll discovers the model inputs. The kiosk rotates the
+# resulting slides locally, even when the HA WebView is unloaded.
+######################################################################
+command_line:
+  - sensor:
+      name: Office Kiosk Native Feed
+      unique_id: office_kiosk_native_feed
+      command: >-
+        python3 /config/shell_scripts/office_kiosk_feed.py
+        {% from 'office_kiosk_feed.jinja' import snapshot %}{{ snapshot() }}
+      scan_interval: 15
+      command_timeout: 5
+      value_template: "{{ value_json.status }}"
+      json_attributes:
+        - sources
+        - items
+        - household
+        - season
+        - palette
+
+template:
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/15"
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    actions:
+      - action: weather.get_forecasts
+        target:
+          entity_id: weather.pirateweather
+        data:
+          type: hourly
+        response_variable: hourly
+    sensor:
+      - name: Kitchen Kiosk Hourly Forecast
+        unique_id: kitchen_kiosk_hourly_forecast
+        state: "{{ 'ready' if hourly.get('weather.pirateweather', {}).get('forecast') else 'unavailable' }}"
+        attributes:
+          hours: >-
+            {% set ns = namespace(hours=[]) %}
+            {% for hour in hourly.get('weather.pirateweather', {}).get('forecast', [])[:5] %}
+              {% set ns.hours = ns.hours + [dict(datetime=hour.datetime, condition=hour.condition, temperature=hour.temperature)] %}
+            {% endfor %}
+            {{ ns.hours }}
+  - sensor:
+      - name: Show Household Native Feed
+        unique_id: show_household_native_feed
+        state: "{{ states('sensor.office_kiosk_native_feed') }}"
+        attributes:
+          items: "{{ state_attr('sensor.office_kiosk_native_feed', 'household') or [] }}"
+          season: "{{ state_attr('sensor.office_kiosk_native_feed', 'season') or 'standard' }}"
+          palette: "{{ state_attr('sensor.office_kiosk_native_feed', 'palette') or {} }}"
+      - name: Kiosk Native Detail Surface
+        unique_id: kiosk_native_detail_surface
+        state: >-
+          {% if not is_state('sensor.kiosk_active_camera_view', 'none')
+                or not is_state('binary_sensor.kitchen_kiosk_should_be_on', 'on') %}home
+          {% elif is_state('binary_sensor.kiosk_rain_radar_active', 'on') %}radar
+          {% elif not is_state('timer.kitchen_kiosk_detail_display', 'active') %}home
+          {% else %}
+            {% set detail = states('input_text.kitchen_kiosk_detail_view').split('|')[0] %}
+            {{ detail if detail in ['radar','package','weather','entry_points','hot_water','phyn','phyn_confirm'] else 'home' }}
+          {% endif %}
+
+# A native-only kiosk has no browser URL. The app reports its own connected
+# home dashboard. An empty or disconnected response cannot mark it healthy.
+rest:
+  - resource: !secret office_kiosk_native_status_url
+    method: POST
+    headers:
+      Authorization: !secret office_kiosk_native_authorization
+      Content-Type: application/json
+    payload: '{}'
+    scan_interval: 30
+    timeout: 5
+    sensor:
+      - name: Office Show Native Dashboard
+        unique_id: office_show_native_dashboard
+        value_template: &connected_native_home >-
+          {% set home = value_json.get('data', {}).get('home') %}
+          {{ 'ks://dashboard/' ~ home.path if home is mapping and home.connected == true
+             and home.entities | int(0) > 0 and home.path is string else 'disconnected' }}
+
+  - resource: !secret front_office_kiosk_native_status_url
+    method: POST
+    headers:
+      Authorization: !secret front_office_kiosk_native_authorization
+      Content-Type: application/json
+    payload: '{}'
+    scan_interval: 30
+    timeout: 5
+    sensor:
+      - name: Front Office Show Native Dashboard
+        unique_id: front_office_show_native_dashboard
+        value_template: *connected_native_home
+
+  - resource: !secret kitchen_kiosk_native_status_url
+    method: POST
+    headers:
+      Authorization: !secret kitchen_kiosk_native_authorization
+      Content-Type: application/json
+    payload: '{}'
+    scan_interval: 30
+    timeout: 5
+    sensor:
+      - name: Kitchen Show Native Dashboard
+        unique_id: kitchen_show_native_dashboard
+        value_template: *connected_native_home
+
+
+# Each display keeps its own inspected notice so a rack-only issue stays on the rack.
+input_text:
+  office_rack_native_notice:
+    name: Office Rack Selected Notice
+    initial: none
+  front_office_native_notice:
+    name: Front Office Selected Notice
+    initial: none
+  kitchen_native_notice:
+    name: Kitchen Selected Notice
+    initial: none
+
+script:
+  kiosk_native_notice_tap:
+    alias: Kiosk - Open the selected native notice
+    mode: parallel
+    fields:
+      room:
+        required: true
+        selector:
+          select:
+            options: [office-rack, front-office, kitchen]
+      notice_id:
+        required: true
+        selector:
+          text:
+    sequence:
+      - condition: template
+        value_template: "{{ room | default('') in ['office-rack','front-office','kitchen'] and notice_id | default('') is string }}"
+      - variables:
+          feed: "{{ 'sensor.office_kiosk_native_feed' if room == 'office-rack' else 'sensor.show_household_native_feed' }}"
+          notice: >-
+            {{ (state_attr(feed,'items') or []) | selectattr('notice_id','defined')
+               | selectattr('notice_id','eq',notice_id) | first | default({}) }}
+      - condition: template
+        value_template: "{{ notice is mapping and notice | length > 0 }}"
+      - choose:
+          - conditions: "{{ notice.get('action', {}).get('service') == 'kitchen_kiosk_show_detail' }}"
+            sequence:
+              - action: script.kitchen_kiosk_show_detail
+                data:
+                  detail_type: "{{ notice.action.data.detail_type }}"
+                  detail_subject: "{{ notice.action.data.get('detail_subject','') }}"
+          - conditions: >-
+              {{ notice.get('action', {}).get('service') == 'kitchen_kiosk_show_event'
+                 and notice.action.data.event_type == 'radar' }}
+            sequence:
+              - action: script.kitchen_kiosk_show_event
+                data:
+                  event_type: radar
+        default:
+          - action: input_text.set_value
+            target:
+              entity_id: "{{ 'input_text.' ~ (room | replace('-','_')) ~ '_native_notice' }}"
+            data:
+              value: "{{ notice_id }}"
+
+automation:
+  - id: kiosk_native_clear_selected_notice
+    alias: Kiosk - Dismiss inspected notices
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: &room_notices
+          - input_text.office_rack_native_notice
+          - input_text.front_office_native_notice
+          - input_text.kitchen_native_notice
+        to: null
+        for: "00:03:00"
+        id: expired
+      - trigger: state
+        entity_id: sensor.kiosk_active_camera_view
+        from: none
+      - trigger: state
+        entity_id: binary_sensor.kitchen_kiosk_should_be_on
+        to: "off"
+      - trigger: state
+        entity_id: sensor.kiosk_native_detail_surface
+        from: home
+    actions:
+      - variables:
+          rooms: *room_notices
+          dismiss: >-
+            {{ [trigger.entity_id] if trigger.id == 'expired' and trigger.to_state.state != 'none'
+               and states(trigger.entity_id) == trigger.to_state.state else
+               (rooms | reject('is_state','none') | list if trigger.id != 'expired' else []) }}
+      - condition: template
+        value_template: "{{ dismiss | length > 0 }}"
+      - action: input_text.set_value
+        target:
+          entity_id: "{{ dismiss }}"
+        data:
+          value: none

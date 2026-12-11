@@ -1,0 +1,76 @@
+{
+  "type": "box",
+  "shell": false,
+  "fill": {
+    "gradient": {
+      "begin": "topLeft",
+      "end": "bottomRight",
+      "colors": [
+        "#213b4a",
+        "#172633"
+      ]
+    }
+  },
+  "radius": 12,
+  "padding": [
+    4,
+    9
+  ],
+  "child": {
+    "type": "row",
+    "align": "center",
+    "gap": 10,
+    "children": [
+      {
+        "type": "icon",
+        "icon": "mdi:package-variant-closed",
+        "color": "#f3ba76",
+        "size": 30
+      },
+      {
+        "type": "text",
+        "text": "Front door",
+        "size": 29,
+        "weight": "semibold",
+        "color": "#ecf1f6",
+        "max_lines": 1,
+        "line_height": 1.03
+      },
+      {
+        "type": "text",
+        "text": "=attr('binary_sensor.front_door_packages_present','last_sync') ? 'Last checked ' + date(attr('binary_sensor.front_door_packages_present','last_sync'), 'h:mm a') : ''",
+        "size": 21,
+        "weight": "semibold",
+        "color": "#c4d6e3",
+        "max_lines": 1,
+        "flex": 1,
+        "line_height": 1.08
+      },
+      {
+        "type": "box",
+        "padding": [
+          5,
+          12
+        ],
+        "child": {
+          "type": "text",
+          "text": "Close  ×",
+          "size": 22,
+          "weight": "semibold",
+          "color": "#ecf1f6",
+          "max_lines": 1,
+          "line_height": 1.08
+        },
+        "tap": {
+          "action": "perform-action",
+          "perform_action": "timer.cancel",
+          "target": {
+            "entity_id": "timer.kitchen_kiosk_detail_display"
+          }
+        },
+        "fill": "#294252",
+        "radius": 9
+      }
+    ]
+  }
+}

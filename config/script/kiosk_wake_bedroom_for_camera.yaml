@@ -1,0 +1,31 @@
+######################################################################
+# @CCOSTAN - Follow Me on X
+# For more info visit https://www.vcloudinfo.com/click-here
+# Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
+# -------------------------------------------------------------------
+# Bedroom Kiosk - Wake Fully for an active camera view.
+#  The kiosk page reads the shared camera state and restores its home view.
+######################################################################
+
+kiosk_wake_bedroom_for_camera:
+  alias: "Bedroom Kiosk - Wake for Camera"
+  mode: single
+  max_exceeded: silent
+  sequence:
+    - parallel:
+        - action: switch.turn_on
+          continue_on_error: true
+          target:
+            entity_id: switch.alarm_panel_1_screen
+        - action: switch.turn_off
+          continue_on_error: true
+          target:
+            entity_id: switch.alarm_panel_1_screensaver
+        - action: button.press
+          continue_on_error: true
+          target:
+            entity_id: button.alarm_panel_1_trigger_motion_activity
+        - action: button.press
+          continue_on_error: true
+          target:
+            entity_id: button.alarm_panel_1_bring_to_foreground

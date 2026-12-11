@@ -1,0 +1,126 @@
+{
+  "format": "kiosk-satellite-dashboard",
+  "version": 1,
+  "app": "2026.12.3",
+  "entities": true,
+  "plugins": [
+    "office-kiosk-cards"
+  ],
+  "dashboard": {
+    "schema": 1,
+    "title": "Office Rack",
+    "views": [
+      {
+        "title": "Office",
+        "path": "home",
+        "max_columns": 1,
+        "margins": {
+          "top": 3,
+          "left": 3,
+          "bottom": 3,
+          "right": 3
+        },
+        "sections": [
+          {
+            "type": "grid",
+            "cards": [
+              {
+                "type": "plugin:office-kiosk-cards/clock",
+                "grid_options": {
+                  "columns": 4,
+                  "rows": 3
+                }
+              },
+              {
+                "type": "plugin:office-kiosk-cards/notice",
+                "entity": "sensor.office_kiosk_native_feed",
+                "grid_options": {
+                  "columns": 8,
+                  "rows": 3
+                }
+              },
+              {
+                "type": "picture-entity",
+                "entity": "camera.frontlawn",
+                "name": "Front Lawn",
+                "show_name": true,
+                "show_state": false,
+                "camera_view": "auto",
+                "fit_mode": "cover",
+                "aspect_ratio": "16:9",
+                "grid_options": {
+                  "columns": 6,
+                  "rows": "auto"
+                }
+              },
+              {
+                "type": "picture-entity",
+                "entity": "camera.driveway",
+                "name": "Driveway",
+                "show_name": true,
+                "show_state": false,
+                "camera_view": "auto",
+                "fit_mode": "cover",
+                "aspect_ratio": "16:9",
+                "grid_options": {
+                  "columns": 6,
+                  "rows": "auto"
+                }
+              }
+            ],
+            "visibility": [
+              {
+                "condition": "state",
+                "entity": "sensor.kiosk_native_detail_surface",
+                "state_not": [
+                  "radar",
+                  "package",
+                  "weather",
+                  "entry_points",
+                  "hot_water",
+                  "phyn",
+                  "phyn_confirm"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "grid",
+            "visibility": [
+              {
+                "condition": "state",
+                "entity": "sensor.kiosk_native_detail_surface",
+                "state": "package"
+              }
+            ],
+            "cards": [
+              {
+                "type": "plugin:office-kiosk-cards/package-header",
+                "grid_options": {
+                  "columns": 12,
+                  "rows": 1
+                }
+              },
+              {
+                "type": "picture-entity",
+                "entity": "camera.frontdoorbell",
+                "camera_view": "auto",
+                "fit_mode": "contain",
+                "show_name": false,
+                "show_state": false,
+                "show_fullscreen": false,
+                "tap_action": {
+                  "action": "none"
+                },
+                "grid_options": {
+                  "columns": 12,
+                  "rows": 6
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

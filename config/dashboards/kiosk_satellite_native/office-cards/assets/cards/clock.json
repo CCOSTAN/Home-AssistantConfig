@@ -1,0 +1,64 @@
+{
+  "type": "box",
+  "shell": false,
+  "fill": "#0b1017",
+  "radius": 12,
+  "padding": 3,
+  "child": {
+    "type": "column",
+    "gap": "=config.large ? 5 : 2",
+    "justify": "center",
+    "align": "center",
+    "children": [
+      {
+        "type": "row",
+        "align": "center",
+        "justify": "center",
+        "gap": 6,
+        "children": [
+          {
+            "type": "icon",
+            "icon": "=state('weather.pirateweather') == 'clear-night' ? 'mdi:weather-night' : state('weather.pirateweather') == 'partlycloudy' ? 'mdi:weather-partly-cloudy' : state('weather.pirateweather') == 'lightning-rainy' ? 'mdi:weather-lightning-rainy' : 'mdi:weather-' + state('weather.pirateweather')",
+            "color": "#99bfda",
+            "size": "=config.large ? 64 : 36"
+          },
+          {
+            "type": "text",
+            "text": "=date(now.ms, 'h:mm')",
+            "size": "=config.large ? 84 : 63",
+            "weight": "bold",
+            "color": "#ecf1f6",
+            "max_lines": 1,
+            "line_height": 1.04
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "=date(now.ms, 'EEE, MMM d')",
+        "size": "=config.large ? 36 : 30",
+        "weight": "semibold",
+        "color": "#d2dfeb",
+        "max_lines": 1,
+        "line_height": 1.12
+      },
+      {
+        "type": "text",
+        "visible": "=config.large",
+        "text": "=state('weather.pirateweather') + ' · ' + attr('weather.pirateweather','temperature') + '°'",
+        "size": 28,
+        "weight": "semibold",
+        "color": "#c4d6e3",
+        "max_lines": 1,
+        "line_height": 1.1
+      }
+    ]
+  },
+  "tap": {
+    "action": "perform-action",
+    "perform_action": "script.kitchen_kiosk_show_detail",
+    "data": {
+      "detail_type": "radar"
+    }
+  }
+}

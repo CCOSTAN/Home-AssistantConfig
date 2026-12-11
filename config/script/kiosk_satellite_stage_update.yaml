@@ -6,11 +6,11 @@
 # Native Kiosk Satellite Fleet - Shared device policy
 #  Enrolled device identity and route come from kiosk_health satellite_devices.
 # -------------------------------------------------------------------
-# Notes: Existing Kitchen script and automation identities remain compatible.
+# Notes: Dispatch every eligible version before installation as the minimum release for verification and receipt.
 ######################################################################
 
 kiosk_satellite_stage_update:
-  alias: "Kiosk Satellite - Stage Update and Dispatch Recovery"
+  alias: "Kiosk Satellite - Dispatch App Update"
   description: "One enrolled device per call; Android app updates only."
   mode: queued
   max: 5
@@ -24,57 +24,40 @@ kiosk_satellite_stage_update:
       value_template: >-
         {% from 'kiosk_health.jinja' import satellite_devices %}
         {{ kiosk in (satellite_devices() | from_json) }}
-    - service: update.install
-      continue_on_error: true
-      target:
-        entity_id: "{{ update_entity }}"
-    - delay: "00:02:00"
-    - service: button.press
-      continue_on_error: true
-      target:
-        entity_id: "{{ 'button.' ~ kiosk.node ~ '_take_screenshot' ~ kiosk.suffix }}"
-    - delay: "00:00:05"
-    - if:
-        - condition: template
-          value_template: >-
-            {{ state_attr(update_entity, 'installed_version') != latest_version
-               or state_attr(update_entity, 'in_progress')
-               or not is_state('binary_sensor.' ~ kiosk.node ~ '_connectivity' ~ kiosk.suffix, 'on')
-               or kiosk.path not in states('sensor.' ~ kiosk.node ~ '_current_page' ~ kiosk.suffix)
-               or states('sensor.' ~ kiosk.node ~ '_remote_admin' ~ kiosk.suffix) in ['unknown', 'unavailable', 'none', '']
-               or states('sensor.' ~ kiosk.node ~ '_voice_satellite') in ['unknown', 'unavailable', 'none', '']
-               or as_timestamp(states('sensor.' ~ kiosk.node ~ '_last_screenshot' ~ kiosk.suffix), 0) < as_timestamp(now()) - 60 }}
-      then:
-        - service: script.send_to_logbook
-          data:
-            topic: "KIOSK"
-            message: "{{ kiosk.name }} update {{ latest_version }} requires Joanna verification or installer recovery."
-        - service: script.joanna_dispatch
-          data:
-            trigger_context: "Daily enrolled Kiosk Satellite update"
-            source: "home_assistant_automation.kiosk_satellite_update_dispatch"
-            summary: "Verify {{ kiosk.name }} Kiosk Satellite update from {{ installed_version }} to {{ latest_version }}."
-            request: |-
-              KIOSK_SATELLITE_UPDATE_REQUEST
-              target_device={{ kiosk.name }}
-              device_key={{ kiosk.key }}
-              update_entity={{ update_entity }}
-              installed_version={{ installed_version }}
-              target_version={{ latest_version }}
-              release_url={{ release_url }}
-              expected_path={{ kiosk.path }}
-              authorization=Install the pending Kiosk Satellite app update on this enrolled device only. Preserve its identity, dashboard, login, fleet membership, local sleep settings and manual volume. No OS or unrelated software updates, factory resets or re-enrollment.
-              required_action=Home Assistant invoked update.install and waited two minutes. If still pending, use the authorized enrolled-device update helper with device_key={{ kiosk.key }} and expected_version={{ latest_version }}.
-              required_verification=Read installed_version, require target_version with in_progress false, device online, expected dashboard path, remote admin available, native voice listening, fleet membership retained and a fresh screenshot. A successful helper exit alone is insufficient.
-              failure_policy=Stop and report blocking evidence if the signed app payload or device cannot be recovered safely.
-            entity_ids:
-              - "{{ update_entity }}"
-              - "{{ 'sensor.' ~ kiosk.node ~ '_last_seen' ~ kiosk.suffix }}"
-              - "{{ 'sensor.' ~ kiosk.node ~ '_current_page' ~ kiosk.suffix }}"
-              - "{{ 'sensor.' ~ kiosk.node ~ '_remote_admin' ~ kiosk.suffix }}"
-              - "{{ 'sensor.' ~ kiosk.node ~ '_voice_satellite' }}"
-              - "{{ 'button.' ~ kiosk.node ~ '_take_screenshot' ~ kiosk.suffix }}"
-            diagnostics: >-
-              update_state={{ states(update_entity) }};
-              in_progress={{ state_attr(update_entity, 'in_progress') }};
-              current_page={{ states('sensor.' ~ kiosk.node ~ '_current_page' ~ kiosk.suffix) }}
+    - condition: template
+      value_template: >-
+        {{ is_state(update_entity, 'on') and state_attr(update_entity, 'in_progress') is false
+           and installed_version is string and latest_version is string
+           and latest_version is match('^[0-9]{4}[.][0-9]+[.][0-9]+$')
+           and installed_version != latest_version }}
+    - service: script.joanna_dispatch
+      data:
+        trigger_context: "Daily enrolled Kiosk Satellite update"
+        source: "home_assistant_automation.kiosk_satellite_update_dispatch"
+        summary: "Verify {{ kiosk.name }} Kiosk Satellite update from {{ installed_version }} to {{ latest_version }}."
+        request: |-
+          KIOSK_SATELLITE_UPDATE_REQUEST
+          target_device={{ kiosk.name }}
+          device_key={{ kiosk.key }}
+          update_entity={{ update_entity }}
+          installed_version={{ installed_version }}
+          target_version={{ latest_version }}
+          release_url={{ release_url }}
+          expected_path={{ kiosk.path }}
+          authorization=Install the pending Kiosk Satellite app update on this enrolled device only. Preserve its identity, dashboard, login, fleet membership, local sleep settings and manual volume. No OS or unrelated software updates, factory resets or re-enrollment.
+          required_action=Use only the enrolled-device helper with target_version as the minimum. Accept the requested or a newer official release. Preserve the enrolled identity.
+          required_verification=The appliance independently checks the installed version against the minimum and records the actual version, update progress, connectivity, dashboard, remote admin, wake-word mute on, fleet membership and a fresh screenshot at the end of this attempt.
+          failure_policy=Keep wake-word mute on and preserve other device settings. Stop and report blocking evidence if the signed app payload or device cannot be recovered safely.
+        entity_ids:
+          - "{{ update_entity }}"
+          - "{{ 'sensor.' ~ kiosk.node ~ '_last_seen' ~ kiosk.suffix }}"
+          - "{{ 'sensor.' ~ kiosk.node ~ '_current_page' ~ kiosk.suffix }}"
+          - "{{ 'sensor.' ~ kiosk.node ~ '_remote_admin' ~ kiosk.suffix }}"
+          - "{{ 'switch.' ~ kiosk.node ~ '_vs_mute' }}"
+          - "{{ 'button.' ~ kiosk.node ~ '_take_screenshot' ~ kiosk.suffix }}"
+        diagnostics: >-
+          update_state={{ states(update_entity) }};
+          in_progress={{ state_attr(update_entity, 'in_progress') }};
+          current_page={{ states('sensor.' ~ kiosk.node ~ '_current_page' ~ kiosk.suffix) }}
+    # Keep the existing stagger between enrolled devices (followers precede the leader).
+    - delay: "00:02:05"

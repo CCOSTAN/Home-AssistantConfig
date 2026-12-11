@@ -1,0 +1,73 @@
+{% set key = states('NOTICE_SELECTOR') %}
+{% set item = (state_attr('NOTICE_FEED','items') or []) | selectattr('notice_id','defined') | selectattr('notice_id','eq',key) | first | default({}) %}
+{% macro plain(v) -%}
+{{ v | string | replace('\\','\\\\') | replace('[','\\[') | replace(']','\\]') | replace('<','&lt;') | replace('>','&gt;') }}
+{%- endmacro %}
+{% macro local_time(v) -%}
+{% set d = as_datetime(v,none) %}{{ as_local(d).strftime('%b %d, %I:%M %p') if d else 'Unavailable' }}
+{%- endmacro %}
+{% if not item %}
+## This notice has cleared
+
+Close to return to the current notices.
+{% else %}
+{% set kind = item.kicker %}
+{% set source = item.get('moreInfo') %}
+**{{ plain(kind) }}**
+
+## {{ plain(item.title) }}
+
+{% if source in ['binary_sensor.infra_external_monitoring_degraded','binary_sensor.infra_website_degraded'] %}
+{% set monitors = state_attr('sensor.infra_website_down_count','down_entities') or [] %}
+{% if monitors %}
+**Monitors needing attention · {{ monitors | count }}**
+
+{% for monitor in monitors -%}
+{% set pair = monitor.split('=',1) %}
+- {{ plain(state_attr(pair[0],'friendly_name') or pair[0]) }} · {{ 'unavailable' if pair | length < 2 else ('down' if pair[1] == 'off' else plain(pair[1])) }}
+{% endfor %}
+{% else %}
+No failing monitors are currently listed.
+{% endif %}
+{% elif source == 'sensor.joanna_security_updates' %}
+**Services needing review**　{{ state_attr(source,'services_need_review') if state_attr(source,'services_need_review') is not none else 'Unavailable' }}
+
+**Waiting on a vendor patch**　{{ state_attr(source,'vendor_wait_services') if state_attr(source,'vendor_wait_services') is not none else 'Unavailable' }}
+
+**Images scanned**　{{ state_attr(source,'images_scanned') if state_attr(source,'images_scanned') is not none else 'Unavailable' }}
+
+**Last checked**　{{ local_time(state_attr(source,'last_checked_at')) }}
+{% elif source %}
+{{ plain(item.detail) if item.detail != 'Review in Systems Overview' else '' }}
+
+**Current state**　{{ plain(states(source) | replace('_',' ')) }}
+
+{% if state_attr(source,'severity') %}**Severity**　{{ plain(state_attr(source,'severity')) }}{% endif %}
+
+{% if states[source] is not none %}**State since**　{{ local_time(states[source].last_changed) }}{% endif %}
+{% elif kind == 'WATER SOFTENER' %}
+**Last refill**　{{ plain(item.detail) }}
+
+**Typical refill interval**　{{ states('sensor.water_softener_salt_average_days_between_refills') | float | round(1) if has_value('sensor.water_softener_salt_average_days_between_refills') else 'Unavailable' }} days
+{% elif kind == 'NEXT BOOKED CRUISE' %}
+{% set cruise = 'sensor.next_booked_cruise_countdown' %}
+**Departure**　{{ state_attr(cruise,'sail_date') or 'Unavailable' }}
+
+**Port**　{{ plain(state_attr(cruise,'port') or 'Unavailable') }}
+
+**Nights aboard**　{{ state_attr(cruise,'nights') or 'Unavailable' }}
+{% elif kind == 'FAMILY LOCATION' %}
+{{ plain(item.detail) }}
+
+{% set person = item.get('person') %}
+{% if person and states[person] is not none %}**Person record updated**　{{ local_time(states[person].last_updated) }}{% endif %}
+{% elif kind in ['GARAGE','SECURITY'] %}
+{{ plain(item.detail) }}
+
+{% for member in expand('group.garage_doors' if kind == 'GARAGE' else 'group.locks') | sort(attribute='name') %}
+- {{ plain(member.name) }} · {{ plain(member.state | replace('_',' ')) }}
+{% endfor %}
+{% else %}
+{{ plain(item.detail) }}
+{% endif %}
+{% endif %}

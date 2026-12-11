@@ -1,0 +1,69 @@
+{
+  "type": "box",
+  "shell": false,
+  "radius": 12,
+  "fill": "#101922",
+  "padding": 6,
+  "child": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "text",
+        "text": "Forecast unavailable",
+        "size": 25,
+        "color": "#d2dfeb",
+        "max_lines": 1,
+        "weight": "semibold",
+        "visible": "=entity.state != 'ready' || !len(entity.attributes.hours)"
+      },
+      {
+        "type": "repeat",
+        "visible": "=entity.state == 'ready'",
+        "direction": "row",
+        "items": "=entity.attributes.hours",
+        "as": "hour",
+        "gap": 2,
+        "template": {
+          "type": "column",
+          "align": "center",
+          "justify": "center",
+          "gap": 8,
+          "children": [
+            {
+              "type": "text",
+              "text": "=index == 0 ? 'Now' : date(hour.datetime,'h a')",
+              "size": 28,
+              "color": "#d2dfeb",
+              "max_lines": 1,
+              "weight": "semibold",
+              "line_height": 1.1
+            },
+            {
+              "type": "icon",
+              "icon": "=hour.condition == 'clear-night' ? 'mdi:weather-night' : hour.condition == 'partlycloudy' ? 'mdi:weather-partly-cloudy' : 'mdi:weather-' + hour.condition",
+              "size": 54,
+              "color": "=hour.condition == 'sunny' ? '#ffbe51' : '#a5cde7'"
+            },
+            {
+              "type": "text",
+              "text": "=round(hour.temperature) + '°'",
+              "size": 40,
+              "color": "#eff2f6",
+              "max_lines": 1,
+              "weight": "bold",
+              "line_height": 1.05
+            }
+          ]
+        },
+        "fill": true
+      }
+    ]
+  },
+  "tap": {
+    "action": "perform-action",
+    "perform_action": "script.kitchen_kiosk_show_detail",
+    "data": {
+      "detail_type": "radar"
+    }
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "type": "box",
+  "shell": false,
+  "fill": "#182a38",
+  "border": "#345063",
+  "border_width": 1,
+  "radius": 12,
+  "padding": [
+    8,
+    16
+  ],
+  "child": {
+    "type": "column",
+    "align": "stretch",
+    "justify": "center",
+    "gap": 4,
+    "children": [
+      {
+        "type": "row",
+        "gap": 7,
+        "align": "center",
+        "children": [
+          {
+            "type": "icon",
+            "icon": "=config.icon",
+            "size": 22,
+            "color": "=config.accent"
+          },
+          {
+            "type": "text",
+            "text": "=config.label",
+            "size": 22,
+            "color": "#c1d2dd",
+            "weight": "semibold",
+            "max_lines": 1,
+            "line_height": 1.06
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "align": "center",
+        "gap": 6,
+        "children": [
+          {
+            "type": "text",
+            "text": "=entity.unavailable ? '—' : config.attribute ? entity.attributes[config.attribute] ?? '—' : entity.state",
+            "size": 46,
+            "color": "#f0f5f8",
+            "weight": "bold",
+            "max_lines": 1,
+            "line_height": 1.0
+          },
+          {
+            "type": "text",
+            "text": "=entity.unavailable ? '' : config.unit",
+            "size": 25,
+            "color": "=config.accent",
+            "weight": "semibold",
+            "max_lines": 1,
+            "line_height": 1.08
+          }
+        ]
+      }
+    ]
+  }
+}

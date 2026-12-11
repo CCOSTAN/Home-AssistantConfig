@@ -19,16 +19,16 @@
 # Notes: Native ESPHome entities use canonical unsuffixed IDs.
 #  Retired MQTT duplicates and their obsolete history have been removed.
 # Notes: Kiosk Satellite owns HA kiosk-mode hiding, connection recovery, HA camera import, and HLS-first playback; no kiosk-mode custom resource is loaded.
-# Notes: Kitchen Show uses local camera motion to wake true idle panel-off on camera-enabled Crown firmware; household sleep/away and event-camera policies remain shared.
-# Notes: Kitchen volume follows bed occupancy (13% occupied, 75% empty); Upstairs and Office volume stay manual.
-# Notes: Garage and Front Door retain priority; a Driveway alert takes over both kiosks until occupancy clears or ten minutes elapse.
-# Notes: At 07:50, Home Assistant stages a pending Kiosk Satellite release, then dispatches Joanna daily until installation is verified.
+# Notes: Kitchen and both Office Shows use local camera motion for idle panel-off wake. The shared policy leaves sleeping panels off until needed.
+# Notes: Kitchen volume follows bed occupancy (13% occupied, 75% empty); Office and Front Office volume stay manual.
+# Notes: Garage, doorstep person and driveway-zone person/car set camera priority, in that order, for the Shows, Bedroom and Raven.
+# Notes: At 07:50, Home Assistant refreshes enrolled app update entities and dispatches eligible installations to Joanna.
 # Notes: Bedroom wake events only restore brightness/focus; URL reloads require page drift.
 # Notes: Fully auto-reload on screen-on/screensaver-stop is disabled to avoid motion wake reload loops.
 # Notes: Startup recovery waits for HA's initial websocket state burst, then reloads each Show page once.
 # Notes: Brightness recovery only runs when both SleepIQ in-bed sensors are off.
-# Notes: Fully availability/page/app/power plus Kitchen, Upstairs and Office native health feed Systems telemetry.
-# Notes: Upstairs and Office use the compact Echo Show 5 view; shared snapshots and startup recovery cover enrolled Shows.
+# Notes: Fully availability/page/app/power plus Kitchen, Office and Front Office native health feed Systems telemetry.
+# Notes: Each Show uses its own native home and opens its original room dashboard for family trails and radar.
 # Notes: Shared kiosk_health macros keep connection, page, power, screenshot, and advisory-update checks aligned.
 # Notes: Show updates are advisory telemetry and do not raise kiosk or Systems fault rollups.
 # Notes: Native Shows share screen, volume, camera, snapshot and 07:50 update policies through satellite_devices.
@@ -113,8 +113,8 @@ automation:
       - platform: state
         entity_id:
           - sensor.kitchen_show_voice_satellite
-          - sensor.upstairs_show_voice_satellite
           - sensor.office_show_voice_satellite
+          - sensor.front_office_show_voice_satellite
         to: "processing"
     variables:
       satellite_node: "{{ trigger.entity_id.removeprefix('sensor.').removesuffix('_voice_satellite') }}"
@@ -262,12 +262,22 @@ automation:
         entity_id: sensor.kiosk_active_camera_view
 
     condition:
-      - condition: state
-        entity_id: binary_sensor.kitchen_kiosk_should_be_on
-        state: "on"
+      - condition: template
+        value_template: >-
+          {{ is_state('binary_sensor.kitchen_kiosk_should_be_on', 'on')
+             or is_state('sensor.kiosk_active_camera_view', 'front_door')
+             or is_state('timer.kiosk_driveway_camera_display', 'active')
+             or (trigger is defined and trigger.from_state is defined and trigger.from_state is not none
+                 and trigger.from_state.state in ['front_door', 'driveway']) }}
 
     action:
-      - service: script.kitchen_kiosk_apply_camera_policy
+      - parallel:
+          - action: script.kitchen_kiosk_apply_camera_policy
+          - sequence:
+              - condition: state
+                entity_id: sensor.kiosk_active_camera_view
+                state: front_door
+              - action: script.kiosk_wake_bedroom_for_camera
 
   - alias: "Kiosk Satellite - Reconcile Scheduled Policies"
     id: ef9cfe77-5e14-4ef9-a369-a7c3fc97057c
@@ -281,8 +291,8 @@ automation:
       - platform: state
         entity_id:
           - binary_sensor.kitchen_show_connectivity
-          - binary_sensor.upstairs_show_connectivity
           - binary_sensor.office_show_connectivity
+          - binary_sensor.front_office_show_connectivity
         to: "on"
     action:
       - service: automation.trigger
@@ -295,7 +305,7 @@ automation:
 
   - alias: "Kitchen Kiosk Satellite - Volume Policy"
     id: cd67758d-88fd-4b57-bd50-3ab9c08c6dc0
-    description: "Kitchen follows bed occupancy; Upstairs and Office volume stay manual."
+    description: "Kitchen follows bed occupancy; Office and Front Office volume stay manual."
     mode: restart
     variables:
       kiosk_volume: "{{ 13 if is_state('group.bed', 'on') else 75 }}"
@@ -337,16 +347,16 @@ automation:
         entity_id:
           - binary_sensor.kitchen_kiosk_should_be_on
           - light.kitchen_show_screen
-          - light.upstairs_show_screen
           - light.office_show_screen
+          - light.front_office_show_screen
         to: "on"
       - platform: state
         entity_id:
           - binary_sensor.kitchen_kiosk_should_be_on
           - light.kitchen_show_screen
           - switch.kitchen_show_keep_screen_on
-          - switch.upstairs_show_keep_screen_on
           - switch.office_show_keep_screen_on
+          - switch.front_office_show_keep_screen_on
         to: "off"
     condition:
       - condition: template
@@ -469,34 +479,24 @@ automation:
 
   - alias: "Kitchen Kiosk Satellite - Update Joanna Dispatch"
     id: 199e30f0-e28c-4842-953d-a65bc4b4e1d3
-    description: "At 07:50 update enrolled Shows, followers first, with bounded Joanna recovery."
+    description: "At 07:50 refresh enrolled app offers for Joanna. Her serial maintenance job owns all installations."
     mode: single
     max_exceeded: silent
     trigger:
       - platform: time
         at: "07:50:00"
+    variables:
+      kiosks: >-
+        {% from 'kiosk_health.jinja' import satellite_devices %}
+        {{ satellite_devices() | from_json }}
     action:
       - repeat:
-          for_each: >-
-            {% from 'kiosk_health.jinja' import satellite_devices %}
-            {{ satellite_devices() | from_json }}
+          for_each: "{{ kiosks }}"
           sequence:
-            - variables:
-                update_entity: "{{ 'update.' ~ repeat.item.node ~ '_update' ~ repeat.item.suffix }}"
-            - if:
-                - condition: template
-                  value_template: >-
-                    {% set installed = state_attr(update_entity, 'installed_version') | default('', true) | string %}
-                    {% set latest = state_attr(update_entity, 'latest_version') | default('', true) | string %}
-                    {{ is_state(update_entity, 'on')
-                       and is_state('binary_sensor.' ~ repeat.item.node ~ '_connectivity' ~ repeat.item.suffix, 'on')
-                       and not state_attr(update_entity, 'in_progress')
-                       and installed not in ['', 'unknown', 'unavailable']
-                       and latest not in ['', 'unknown', 'unavailable'] and installed != latest }}
-              then:
-                - service: script.kiosk_satellite_stage_update
-                  data:
-                    kiosk: "{{ repeat.item }}"
+            - action: homeassistant.update_entity
+              continue_on_error: true
+              target:
+                entity_id: "{{ 'update.' ~ repeat.item.node ~ '_update' ~ repeat.item.suffix }}"
 
 template:
   - triggers:
@@ -574,7 +574,7 @@ template:
         state: >-
           {% if is_state('binary_sensor.kiosk_garage_camera_active', 'on') %}
             garage
-          {% elif is_state('lock.front_door', 'unlocked') %}
+          {% elif is_state('binary_sensor.doorstep_person_occupancy', 'on') %}
             front_door
           {% elif is_state('timer.kiosk_driveway_camera_display', 'active') %}
             driveway
@@ -591,7 +591,7 @@ template:
           {% set alarm_source = states('sensor.bedroom_next_wake_alarm_source')
              | replace(' Bedroom', '') %}
           {% if alarm_ts is not none %}
-            NEXT ALARM - {{ alarm_source }} · {{ alarm_ts | timestamp_custom('%a %-I:%M %p') }}
+            NEXT ALARM - {{ alarm_source }} Â· {{ alarm_ts | timestamp_custom('%a %-I:%M %p') }}
           {% else %}
             NO BEDROOM WAKE ALARM SET
           {% endif %}
@@ -602,8 +602,8 @@ template:
             {% set secure = is_state('group.garage_doors', 'closed')
                and is_state('group.locks', 'locked')
                and is_state('group.entry_points', 'off') %}
-            {{ 'House secured' if secure else 'Check house security' }} ·
-            {{ temperature | round(0) if temperature is number else '--' }}° · {{ weather }}
+            {{ 'House secured' if secure else 'Check house security' }} Â·
+            {{ temperature | round(0) if temperature is number else '--' }}Â° Â· {{ weather }}
 
       - name: "Kiosk Recent Personal Records"
         unique_id: kiosk_recent_personal_records
@@ -747,7 +747,7 @@ template:
             {% elif record_slot > 0 %}
               {% set record = records[record_slot - 1] %}
               {{ record.label }}: {{ record.displayValue }}{% if record.activityType %}
-              · {{ record.activityType }}{% endif %} · {{ record.dayKey }}
+              Â· {{ record.activityType }}{% endif %} Â· {{ record.dayKey }}
             {% elif ns.name %}
               {% set parts = ns.raw.split(' (since ') %}
               {{ 'Since ' ~ (parts[1] | replace(')', '')) if parts | count > 1 else 'Away from home' }}
@@ -861,13 +861,13 @@ template:
         delay_off: "00:00:30"
         state: >-
           {% from 'kiosk_health.jinja' import satellite_status %}
-          {{ satellite_status('kitchen_show', '/dashboard-kiosk-satellite-staging/home', suffix='') | trim != 'online' }}
+          {{ satellite_status('kitchen_show', 'ks://dashboard/kitchen', suffix='') | trim != 'online' }}
         attributes:
           status: >-
             {% from 'kiosk_health.jinja' import satellite_status %}
-            {{ satellite_status('kitchen_show', '/dashboard-kiosk-satellite-staging/home', suffix='', include_update=true) | trim }}
+            {{ satellite_status('kitchen_show', 'ks://dashboard/kitchen', suffix='', include_update=true) | trim }}
 
-      - name: "Upstairs Kiosk Needs Attention"
+      - name: "Office Kiosk Needs Attention"
         unique_id: upstairs_kiosk_needs_attention
         device_class: problem
         icon: mdi:monitor-alert
@@ -875,13 +875,13 @@ template:
         delay_off: "00:00:30"
         state: >-
           {% from 'kiosk_health.jinja' import satellite_status %}
-          {{ satellite_status('upstairs_show', '/dashboard-kiosk-satellite-staging/echo-show5', check_foreground=true) | trim != 'online' }}
+          {{ satellite_status('office_show', 'ks://dashboard/office-rack', check_foreground=true) | trim != 'online' }}
         attributes:
           status: >-
             {% from 'kiosk_health.jinja' import satellite_status %}
-            {{ satellite_status('upstairs_show', '/dashboard-kiosk-satellite-staging/echo-show5', check_foreground=true, include_update=true) | trim }}
+            {{ satellite_status('office_show', 'ks://dashboard/office-rack', check_foreground=true, include_update=true) | trim }}
 
-      - name: "Office Kiosk Needs Attention"
+      - name: "Front Office Kiosk Needs Attention"
         unique_id: office_kiosk_needs_attention
         device_class: problem
         icon: mdi:monitor-alert
@@ -889,11 +889,11 @@ template:
         delay_off: "00:00:30"
         state: >-
           {% from 'kiosk_health.jinja' import satellite_status %}
-          {{ satellite_status('office_show', '/dashboard-kiosk-satellite-staging/echo-show5', check_foreground=true) | trim != 'online' }}
+          {{ satellite_status('front_office_show', 'ks://dashboard/front-office', check_foreground=true) | trim != 'online' }}
         attributes:
           status: >-
             {% from 'kiosk_health.jinja' import satellite_status %}
-            {{ satellite_status('office_show', '/dashboard-kiosk-satellite-staging/echo-show5', check_foreground=true, include_update=true) | trim }}
+            {{ satellite_status('front_office_show', 'ks://dashboard/front-office', check_foreground=true, include_update=true) | trim }}
 
       - name: "Living Room Nest Kiosk Needs Attention"
         unique_id: living_room_nest_kiosk_needs_attention
@@ -946,6 +946,7 @@ script:
                   value_template: "{{ is_state('binary_sensor.' ~ repeat.item.node ~ '_connectivity' ~ repeat.item.suffix, 'on') }}"
               then:
                 - service: script.kiosk_satellite_apply_camera_policy
+                  continue_on_error: true
                   data:
                     node: "{{ repeat.item.node }}"
                     suffix: "{{ repeat.item.suffix }}"
@@ -1023,6 +1024,7 @@ script:
           select:
             options:
               - weather
+              - radar
               - package
               - family
               - entry_points
@@ -1056,7 +1058,8 @@ script:
            | selectattr('state', 'eq', 'on') | list | count > 0 %}
         {{ is_state('binary_sensor.kitchen_kiosk_should_be_on', 'on')
            and (
-             (normalized_type == 'weather' and states('sensor.nws_alerts_alerts') | int(0) > 0)
+             normalized_type == 'radar'
+             or (normalized_type == 'weather' and states('sensor.nws_alerts_alerts') | int(0) > 0)
              or (normalized_type == 'package' and is_state('binary_sensor.front_door_packages_present', 'on'))
              or (normalized_type == 'family'
                  and normalized_subject in allowed_people
@@ -1071,7 +1074,7 @@ script:
                  ))
            ) }}
       detail_duration: >-
-        {{ '00:05:00' if normalized_type in ['weather', 'phyn'] else '00:03:00' }}
+        {{ '00:05:00' if normalized_type in ['weather', 'phyn', 'radar'] else '00:03:00' }}
       detail_value: >-
         {{ normalized_type ~ ('|' ~ normalized_subject if normalized_subject | length > 0 else '') }}
     sequence:
@@ -1103,7 +1106,7 @@ script:
         state: active
       - condition: template
         value_template: >-
-          {{ states('input_text.kitchen_kiosk_detail_view').split('|')[0] == 'phyn'
+          {{ states('input_text.kitchen_kiosk_detail_view').split('|')[0] in ['phyn', 'phyn_confirm']
              and is_state('valve.phyn_shutoff_valve', 'closed') }}
       - service: valve.open_valve
         target:

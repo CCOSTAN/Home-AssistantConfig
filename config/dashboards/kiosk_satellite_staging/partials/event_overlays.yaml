@@ -3,8 +3,8 @@
 # For more info visit https://www.vcloudinfo.com/click-here
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
-# Shared Kiosk Events - Family trails, NOAA radar, and Driveway takeover
-#  Native Garage and Front Door camera overlays keep higher priority.
+# Shared Kiosk Events - Family trails and NOAA radar
+#  Kiosk Satellite owns Garage, Front Door and Driveway camera takeovers.
 # Notes: NOAA radar uses the supported OSM basemap to avoid CARTO API-key watermarks.
 ######################################################################
 
@@ -138,34 +138,6 @@
           width: 100vw !important;
           height: calc(100vh - var(--kiosk-radar-footer-height, 0px)) !important;
           min-height: 0 !important;
-          margin: 0 !important;
-          border: 0 !important;
-          border-radius: 0 !important;
-          z-index: 9999 !important;
-          pointer-events: auto !important;
-          background: #03070b !important;
-        }
-
-# A core conditional picture card is required for the Driveway source,
-# which is not configured as a native Kiosk Satellite camera shortcut.
-- type: conditional
-  conditions:
-    - entity: sensor.kiosk_active_camera_view
-      state: driveway
-  card:
-    type: picture-glance
-    title: Driveway Alert
-    camera_image: camera.driveway
-    camera_view: live
-    aspect_ratio: "16:10"
-    entities: []
-    card_mod:
-      style: |
-        ha-card {
-          position: fixed !important;
-          inset: 0 !important;
-          width: 100vw !important;
-          height: 100vh !important;
           margin: 0 !important;
           border: 0 !important;
           border-radius: 0 !important;

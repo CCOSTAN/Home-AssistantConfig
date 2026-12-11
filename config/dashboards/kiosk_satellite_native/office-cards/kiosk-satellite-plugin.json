@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "office-kiosk-cards",
+  "name": "Household Show Cards",
+  "version": "1.7.6",
+  "minAndroidSdk": 24,
+  "minAppVersion": "2026.12.3",
+  "description": "Native clocks, seasonal notices, package photos, local radar and household alerts.",
+  "author": "Bear Stone",
+  "license": "MIT",
+  "capabilities": [
+    "dashboard.card",
+    "dashboard.skin"
+  ],
+  "settings": [],
+  "dashboard": {
+    "cards": [
+      {
+        "key": "clock",
+        "name": "Show clock",
+        "description": "Local date, time and weather. Tap to open the local NOAA radar loop.",
+        "icon": "mdi:clock-outline",
+        "group": "information",
+        "template": "cards/clock.json",
+        "size": {
+          "columns": 4,
+          "rows": 3
+        },
+        "settings": [
+          {
+            "key": "large",
+            "name": "Kitchen size",
+            "type": "switch",
+            "default": false
+          }
+        ]
+      },
+      {
+        "key": "notice",
+        "name": "Show notices",
+        "description": "Tap a household notice or Systems issue for its details.",
+        "icon": "mdi:message-text-outline",
+        "group": "information",
+        "template": "cards/notice.json",
+        "size": {
+          "columns": 8,
+          "rows": 3
+        },
+        "settings": [
+          {
+            "key": "entity",
+            "name": "Notice feed",
+            "type": "entity",
+            "domains": [
+              "sensor"
+            ]
+          },
+          {
+            "key": "large",
+            "name": "Kitchen size",
+            "type": "switch",
+            "default": false
+          },
+          {
+            "key": "room",
+            "name": "Room path",
+            "type": "text",
+            "default": "office-rack"
+          }
+        ]
+      },
+      {
+        "key": "package-header",
+        "name": "Package photo header",
+        "description": "Front-door classification time and return to the camera wall.",
+        "icon": "mdi:package-variant-closed",
+        "group": "information",
+        "template": "cards/package-header.json",
+        "size": {
+          "columns": 12,
+          "rows": 1
+        },
+        "settings": []
+      },
+      {
+        "key": "hourly",
+        "name": "Kitchen hourly forecast",
+        "description": "The current hour and next four hours of local weather.",
+        "icon": "mdi:weather-partly-cloudy",
+        "group": "information",
+        "template": "cards/hourly.json",
+        "size": {
+          "columns": 7,
+          "rows": 3
+        },
+        "settings": [
+          {
+            "key": "entity",
+            "name": "Hourly forecast",
+            "type": "entity",
+            "domains": [
+              "sensor"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "radar",
+        "name": "Melbourne radar",
+        "description": "Latest official NWS station loop with frame timestamps.",
+        "icon": "mdi:radar",
+        "group": "information",
+        "template": "cards/radar.json",
+        "size": {
+          "columns": 12,
+          "rows": 6
+        },
+        "settings": []
+      },
+      {
+        "key": "detail-header",
+        "name": "Detail header",
+        "description": "Close the active native alert or radar timer.",
+        "icon": "mdi:information-outline",
+        "group": "information",
+        "template": "cards/detail-header.json",
+        "size": {
+          "columns": 12,
+          "rows": 1
+        },
+        "settings": [
+          {
+            "key": "radar",
+            "name": "Radar",
+            "type": "switch",
+            "default": false
+          },
+          {
+            "key": "title",
+            "name": "Title",
+            "type": "text",
+            "default": "Household alert"
+          },
+          {
+            "key": "icon",
+            "name": "Icon",
+            "type": "text",
+            "default": "mdi:information-outline"
+          },
+          {
+            "key": "accent",
+            "name": "Accent",
+            "type": "text",
+            "default": "#a5dce8"
+          }
+        ]
+      },
+      {
+        "key": "radar-summary",
+        "name": "Next-hour radar forecast",
+        "description": "Local minute-by-minute forecast beside the NOAA radar loop.",
+        "icon": "mdi:weather-partly-rainy",
+        "group": "information",
+        "template": "cards/radar-summary.json",
+        "size": {
+          "columns": 4,
+          "rows": 5
+        },
+        "settings": [
+          {
+            "key": "entity",
+            "name": "Forecast summary",
+            "type": "entity",
+            "domains": [
+              "sensor"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "reading",
+        "name": "Alert reading",
+        "description": "A measured value from the selected alert.",
+        "icon": "mdi:gauge",
+        "group": "information",
+        "template": "cards/reading.json",
+        "size": {
+          "columns": 6,
+          "rows": 2
+        },
+        "settings": [
+          {
+            "key": "entity",
+            "name": "Reading",
+            "type": "entity"
+          },
+          {
+            "key": "label",
+            "name": "Label",
+            "type": "text",
+            "default": "Reading"
+          },
+          {
+            "key": "attribute",
+            "name": "Attribute",
+            "type": "text",
+            "default": ""
+          },
+          {
+            "key": "unit",
+            "name": "Unit",
+            "type": "text",
+            "default": ""
+          },
+          {
+            "key": "icon",
+            "name": "Icon",
+            "type": "text",
+            "default": "mdi:gauge"
+          },
+          {
+            "key": "accent",
+            "name": "Accent",
+            "type": "text",
+            "default": "#a5dce8"
+          }
+        ]
+      }
+    ],
+    "skins": [
+      {
+        "key": "household",
+        "name": "Household",
+        "skin": "skins/household.json"
+      }
+    ]
+  }
+}
