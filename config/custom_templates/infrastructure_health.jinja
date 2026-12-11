@@ -1,4 +1,21 @@
-{# Shared UPS interpretation and dashboard health-source inventory/severity. #}
+{# Shared infrastructure health interpretation and severity. #}
+{% macro website_monitor_snapshot(returns) -%}
+  {% set monitored = ['binary_sensor.bear_stone', 'binary_sensor.vcloudinfo_com',
+                      'binary_sensor.www_kingcrafthomes_com'] %}
+  {% set maintenance = ['binary_sensor.vcloudinfo_com']
+       if not is_state('input_boolean.vcloudinfo_maintenance', 'off') else [] %}
+  {% set ns = namespace(down=[], unavailable=[]) %}
+  {% for id in monitored if id not in maintenance %}
+    {# The binary on/off entity also reads off for paused and pending checks. #}
+    {% set status = states(id | replace('binary_sensor.', 'sensor.')) %}
+    {% if status == 'down' %}
+      {% set ns.down = ns.down + [id ~ '=' ~ status] %}
+    {% elif status != 'up' %}
+      {% set ns.unavailable = ns.unavailable + [id ~ '=' ~ status] %}
+    {% endif %}
+  {% endfor %}
+  {% do returns(dict(monitored=monitored, maintenance=maintenance, down=ns.down, unavailable=ns.unavailable)) %}
+{%- endmacro %}
 {% macro eaton_low_voltage_policy(returns) -%}
   {% set raw = states('sensor.office_ups_eaton_550_status_data') | upper | trim %}
   {% set tokens = raw.split() %}

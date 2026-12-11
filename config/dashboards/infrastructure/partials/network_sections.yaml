@@ -10,6 +10,7 @@
 # Notes: Detailed WAN, Pi-hole, and website telemetry live in hidden drill-down views.
 # Notes: The ribbon is status-only; Internet and gateway metrics remain in their panels.
 # Notes: Ookla capacity snapshots use a 7-day window; continuous latency/loss determine WAN quality.
+# Notes: Wi-Fi client counts show current readings from UniFi; Recorder excludes their history.
 # Notes: WAN status is green when clear, amber for sustained quality degradation, and red only for corroborated outage or severe quality.
 ######################################################################
 
@@ -160,31 +161,33 @@
           action: navigate
           navigation_path: /dashboard-infrastructure/wan
 
-      - type: custom:mini-graph-card
+      - type: custom:button-card
+        template: bearstone_infra_panel_header
         name: Wi-Fi Clients
+
+      - type: custom:button-card
+        template: bearstone_infra_list_row
+        entity: sensor.total_wifi_clients
+        name: Total
         icon: mdi:wifi
-        hours_to_show: 24
-        points_per_hour: 1
-        line_width: 2
-        smoothing: true
-        show:
-          legend: true
-          labels: false
-          name: true
-          icon: true
-          state: true
-        entities:
-        - entity: sensor.total_wifi_clients
-          name: Total
-          show_graph: false
-        - entity: sensor.unifi_ap_office_clients
-          name: Office
-        - entity: sensor.unifi_ap_study_clients
-          name: Study
-        - entity: sensor.unifi_ap_garage_clients
-          name: Garage
-        card_mod:
-          style: !include /config/dashboards/infrastructure/card_mod/infra_card.yaml
+
+      - type: custom:button-card
+        template: bearstone_infra_list_row
+        entity: sensor.unifi_ap_office_clients
+        name: Office
+        icon: mdi:access-point
+
+      - type: custom:button-card
+        template: bearstone_infra_list_row
+        entity: sensor.unifi_ap_study_clients
+        name: Study
+        icon: mdi:access-point
+
+      - type: custom:button-card
+        template: bearstone_infra_list_row
+        entity: sensor.unifi_ap_garage_clients
+        name: Garage
+        icon: mdi:access-point
 
     - type: custom:vertical-stack-in-card
       card_mod:

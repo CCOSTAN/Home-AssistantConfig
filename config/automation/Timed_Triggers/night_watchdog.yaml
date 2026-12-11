@@ -79,8 +79,16 @@
     - platform: state
       entity_id: switch.alarm_panel_1_screensaver
       to: 'off'
+    - platform: state
+      entity_id: sensor.kiosk_active_camera_view
+      from: front_door
 
   condition:
+    - condition: not
+      conditions:
+        - condition: state
+          entity_id: sensor.kiosk_active_camera_view
+          state: front_door
     - condition: or
       conditions:
         - condition: state

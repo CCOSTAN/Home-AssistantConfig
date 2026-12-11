@@ -22,12 +22,15 @@
       from: 'off'
 
   action:
-    - service: input_boolean.turn_on
-      entity_id: input_boolean.medicine
+    - if: "{{ not is_state('input_boolean.medicine', 'on') }}"
+      then:
+        - action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.medicine
     - service: logbook.log
       data:
-        name: "Medicine Push"
-        message: "Took Medicine today."
+        name: !secret daily_log_name
+        message: !secret daily_log_message
 
     - service: mqtt.publish
       data:
@@ -37,8 +40,8 @@
 
     - service: script.notify_engine
       data:
-        title: 'Medicine Reminder Completed'
-        value1: 'Carlo Took his Medicine today.'
+        title: !secret daily_complete_title
+        value1: !secret daily_complete_message
         who: 'parents'
         group: 'Medicine'
         tag: 'medicine_reminder'

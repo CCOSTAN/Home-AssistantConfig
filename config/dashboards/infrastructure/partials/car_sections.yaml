@@ -12,8 +12,9 @@
 # Notes: Tap either Odometer tile for the daily visited-map image; hold for details.
 # Notes: Useful tiles use restored last-valid values without timestamp churn.
 # Notes: Raw JuiceBox energy retains long-term history; power is session-only.
-# Notes: Charging history converts daily Wh statistics to kWh for display.
-# Notes: The charging legend totals the displayed 30 days; tooltips show each day.
+# Notes: Built-in cards show daily changes and a rolling 30-day total in kWh.
+# Video: https://youtu.be/vVjSs97Q-t4
+# Guide: https://www.vcloudinfo.com/2026/12/replacing-apexcharts-card-home-assistant-dashboards.html
 # Notes: The Tesla's Home location charge-current setting is intentionally 16 A.
 # Notes: Proxy health follows live MQTT reports rather than Portainer state;
 #  three missing minutes dispatch Joanna and five become a Systems fault.
@@ -211,21 +212,26 @@
             ? 'NO REPORTS' : 'VERIFYING';
         ]]]
 
-    - type: custom:button-card
-      template: bearstone_infra_status_kpi
-      entity: input_boolean.tesla_home_charge_restart_required
-      name: Charging review
-      icon: mdi:shield-car
-      variables:
-        status_severity: >
-          [[[
-            if (states['binary_sensor.tesla_home_charge_critical']?.state === 'on') return 'critical';
-            return entity?.state === 'on' ? 'warning' : 'healthy';
-          ]]]
-      state_display: >
-        [[[ return entity?.state === 'on' ? 'REVIEW BEFORE RESUME' : 'CLEAR'; ]]]
-      tap_action:
-        action: more-info
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: input_boolean.tesla_home_charge_restart_required
+        state: 'on'
+      card:
+        type: custom:button-card
+        template: bearstone_infra_status_kpi
+        entity: input_boolean.tesla_home_charge_restart_required
+        name: Charging restart review
+        icon: mdi:shield-car
+        variables:
+          status_severity: >
+            [[[
+              return states['binary_sensor.tesla_home_charge_critical']?.state === 'on'
+                ? 'critical' : 'warning';
+            ]]]
+        state_display: REVIEW BEFORE RESUME
+        tap_action:
+          action: more-info
 
 # -------------------------------------------------------------------
 # Current vehicle, tires, and charging telemetry
@@ -522,46 +528,57 @@
         name: Energy Delivered - 30 Days
         icon: mdi:chart-bar
 
-      - type: conditional
-        conditions:
-        - entity: sensor.juicebox_energy_lifetime
-          state_not: unavailable
-        card:
-          # ApexCharts converts existing Wh statistics without a new sensor/history.
-          type: custom:apexcharts-card
-          graph_span: 30d
-          span:
-            end: day
-          apex_config:
-            chart:
-              height: 400
-            legend:
-              showForSingleSeries: true
-              formatter: |
-                EVAL:function(seriesName, opts) {
-                  const values = opts.w.globals.series[opts.seriesIndex].filter(Number.isFinite);
-                  if (!values.length) return '30-day total: No data';
-                  const total = values.reduce((sum, value) => sum + value, 0);
-                  const formatted = total.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
-                  return `30-day total: ${formatted} kWh`;
-                }
-          yaxis:
-          - min: 0
-            decimals: 1
-            apex_config:
-              title:
-                text: kWh
-          series:
+      - type: vertical-stack
+        cards:
+        - type: statistic
+          entity: sensor.juicebox_energy_lifetime
+          name: 30-day total
+          stat_type: change
+          period:
+            rolling_window:
+              duration:
+                days: 30
+          card_mod:
+            style: |
+              :host ha-card {
+                display: grid;
+                box-sizing: border-box;
+                height: auto;
+                grid-template-columns: minmax(0, 1fr) auto;
+                align-items: center;
+                gap: 8px;
+                padding: 6px 16px;
+              }
+              ha-card .header, ha-card .info {
+                padding: 0;
+                margin: 0;
+              }
+              .header .name, .info {
+                line-height: 1.25;
+              }
+              .header .icon {
+                display: none;
+              }
+              ha-card .value {
+                font-size: var(--ha-font-size-xl);
+              }
+        - type: statistics-graph
+          chart_type: bar
+          hide_legend: true
+          days_to_show: 30
+          period: day
+          stat_types:
+          - change
+          entities:
           - entity: sensor.juicebox_energy_lifetime
             name: JuiceBox Energy
-            type: column
             color: '#4263eb'
-            unit: kWh
-            float_precision: 2
-            transform: 'return x === null ? null : x / 1000;'
-            statistics:
-              type: change
-              period: day
+          min_y_axis: 0
+          card_mod:
+            style: |
+              ha-card {
+                --chart-max-height: clamp(10rem, 16vw, 13.75rem);
+              }
 
       - type: conditional
         conditions:
@@ -571,6 +588,6 @@
           type: custom:button-card
           template: bearstone_infra_list_row
           entity: sensor.juicebox_status
-          name: Energy history starts with first report
+          name: Live charger readings unavailable
           icon: mdi:chart-timeline-variant-shimmer
-          state_display: PENDING
+          state_display: OFFLINE

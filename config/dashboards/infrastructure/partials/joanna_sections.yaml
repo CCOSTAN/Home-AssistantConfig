@@ -97,7 +97,7 @@
       columns: full
     layout_type: custom:grid-layout
     layout:
-      grid-template-columns: repeat(4, minmax(0, 1fr))
+      grid-template-columns: repeat(5, minmax(0, 1fr))
       grid-auto-flow: row
       grid-auto-rows: min-content
       grid-gap: 12px
@@ -109,7 +109,7 @@
     - type: custom:button-card
       template: bearstone_infra_status_kpi
       entity: sensor.joanna_security_updates
-      name: Internet-facing apps
+      name: Security review
       icon: mdi:shield-search
       variables:
         ok_state: review
@@ -128,7 +128,11 @@
       name: Copy Codex prompt
       icon: mdi:content-copy
       state_display: >
-        [[[ return entity?.attributes?.codex_prompt ? `${entity?.attributes?.services_need_review ?? 0} SERVICES` : 'NOT NEEDED'; ]]]
+        [[[
+          if (!entity?.attributes?.codex_prompt) return 'NOT NEEDED';
+          const count = entity.attributes.services_need_review;
+          return count ? `${count} TO REVIEW` : 'CHECK COVERAGE';
+        ]]]
       tap_action:
         action: javascript
         javascript: >
@@ -157,6 +161,26 @@
             }
           ]]]
       hold_action:
+        action: url
+        url_path: !secret bearclaw_security_admin_url
+    - type: custom:button-card
+      template: bearstone_infra_status_kpi
+      entity: sensor.joanna_security_updates
+      variables:
+        status_severity: >
+          [[[ return ({ critical: 'critical', needs_attention: 'warning', coverage_unknown: 'warning', review: 'healthy' })[entity?.attributes?.marketplace?.status] || 'unknown'; ]]]
+      name: Marketplace security
+      icon: mdi:shield-search
+      state_display: >
+        [[[
+          const m = entity?.attributes?.marketplace;
+          if (!m?.scannerVersion) return 'AWAITING SCANNER';
+          if (m.urgent) return `${m.urgent} URGENT`;
+          if (m.needsReview) return `${m.needsReview} TO REVIEW`;
+          if (m.coverageIssue) return m.incomplete ? `${m.completed}/${m.total} · CHECK COVERAGE` : 'CHECK SCANNER';
+          return `${m.completed}/${m.total} CHECKED`;
+        ]]]
+      tap_action:
         action: url
         url_path: !secret bearclaw_security_admin_url
     - type: custom:button-card

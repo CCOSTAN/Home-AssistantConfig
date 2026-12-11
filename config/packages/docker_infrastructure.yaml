@@ -17,7 +17,8 @@
 # Notes: Reboot order: docker_14, docker_69, docker_17, docker_10; docker_13 (codex-appliance) follows after its SMB dependencies recover.
 # Notes: Per-host action-due helpers preserve overdue state across daily checks and HA restarts.
 # Notes: Monitored workload count deduplicates Portainer `_container_2` companion entities.
-# Notes: Container monitoring is dynamic with binary_sensor status preferred over switch state.
+# Notes: Only explicit stopped or failing states count as down or open container Repairs. Missing readings follow telemetry recovery and preserve existing Repairs.
+# Notes: Joanna verifies persistent outages on the owning host and escalates when operator action is required.
 # Notes: Weekly Joanna reconcile checks discovered container switches vs configured group members.
 # Notes: Includes Portainer stack status repairs, 20-minute Joanna dispatch for persistent container outages, and container monitoring. Image/cache retention belongs to appliance nightly maintenance.
 # Notes: Outage escalation keys off the configured monitored group so host-wide telemetry drops do not fall out of scope before the delayed Joanna dispatch runs.
@@ -383,7 +384,6 @@ template:
         state: >-
           {% set ns = namespace(keys=[], down=[]) %}
           {% set monitored = state_attr('sensor.docker_monitored_switch_inventory', 'entity_id') | default([], true) | list %}
-          {% set telemetry_degraded = is_state('binary_sensor.docker_container_telemetry_degraded', 'on') %}
           {% for switch_entity in monitored %}
             {% set key = switch_entity | replace('switch.', '') | regex_replace('_container(?:_2)?$', '') %}
             {% if key not in ns.keys %}
@@ -407,18 +407,8 @@ template:
                 {% endif %}
               {% endif %}
             {% endfor %}
-            {% if not resolver.chosen %}
-              {% for candidate in [status_entity, status_entity_alt, state_entity, state_entity_alt, switch_entity, switch_entity_alt] %}
-                {% if not resolver.chosen and expand(candidate) | count > 0 %}
-                  {% set resolver.state = states(candidate) | lower %}
-                  {% set resolver.chosen = true %}
-                {% endif %}
-              {% endfor %}
-            {% endif %}
             {% set effective_state = resolver.state %}
             {% if effective_state in ['off', 'stopped', 'exited', 'dead', 'restarting', 'created'] %}
-              {% set ns.down = ns.down + [key] %}
-            {% elif not telemetry_degraded and effective_state in ['unknown', 'unavailable'] %}
               {% set ns.down = ns.down + [key] %}
             {% endif %}
           {% endfor %}
@@ -427,7 +417,6 @@ template:
           down_containers: >-
             {% set ns = namespace(keys=[], down=[]) %}
             {% set monitored = state_attr('sensor.docker_monitored_switch_inventory', 'entity_id') | default([], true) | list %}
-            {% set telemetry_degraded = is_state('binary_sensor.docker_container_telemetry_degraded', 'on') %}
             {% for switch_entity in monitored %}
               {% set key = switch_entity | replace('switch.', '') | regex_replace('_container(?:_2)?$', '') %}
               {% if key not in ns.keys %}
@@ -451,18 +440,8 @@ template:
                   {% endif %}
                 {% endif %}
               {% endfor %}
-              {% if not resolver.chosen %}
-                {% for candidate in [status_entity, status_entity_alt, state_entity, state_entity_alt, switch_entity, switch_entity_alt] %}
-                  {% if not resolver.chosen and expand(candidate) | count > 0 %}
-                    {% set resolver.state = states(candidate) | lower %}
-                    {% set resolver.chosen = true %}
-                  {% endif %}
-                {% endfor %}
-              {% endif %}
               {% set effective_state = resolver.state %}
               {% if effective_state in ['off', 'stopped', 'exited', 'dead', 'restarting', 'created'] %}
-                {% set ns.down = ns.down + [key] %}
-              {% elif not telemetry_degraded and effective_state in ['unknown', 'unavailable'] %}
                 {% set ns.down = ns.down + [key] %}
               {% endif %}
             {% endfor %}
@@ -553,7 +532,8 @@ script:
         example: true
     sequence:
       - variables:
-          down_states: ['off', 'stopped', 'exited', 'dead', 'restarting', 'created', 'unknown', 'unavailable']
+          down_states: &container_down_states ['off', 'stopped', 'exited', 'dead', 'restarting', 'created']
+          missing_states: &container_missing_states ['unknown', 'unavailable', '']
           src_entity: "{{ entity_id | default('', true) }}"
           op: "{{ operation | default('create', true) | lower }}"
           wait_minutes: "{{ delay_minutes | default(0) | int(0) }}"
@@ -631,7 +611,6 @@ script:
                       {% endfor %}
                     {% endif %}
                     {{ resolver.state }}
-                  telemetry_degraded: "{{ is_state('binary_sensor.docker_container_telemetry_degraded', 'on') }}"
                   container_name: >-
                     {% set switch_name = state_attr(switch_entity, 'friendly_name') | default('', true) %}
                     {% set switch_alt_name = state_attr(switch_entity_alt, 'friendly_name') | default('', true) %}
@@ -641,8 +620,7 @@ script:
                     {{ container_key if normalized | lower in ['', 'status', 'state'] else normalized }}
               - condition: template
                 value_template: >-
-                  {{ effective_state in down_states and
-                     not (telemetry_degraded and effective_state in ['unknown', 'unavailable']) }}
+                  {{ effective_state in down_states }}
               - condition: state
                 entity_id: binary_sensor.docker_container_alerts_snoozed
                 state: "off"
@@ -699,9 +677,7 @@ script:
                     {{ container_key if normalized | lower in ['', 'status', 'state'] else normalized }}
               - condition: template
                 value_template: >-
-                  {{ persistent_effective_state in down_states and
-                     not (is_state('binary_sensor.docker_container_telemetry_degraded', 'on') and
-                          persistent_effective_state in ['unknown', 'unavailable']) }}
+                  {{ persistent_effective_state in down_states }}
               - condition: state
                 entity_id: binary_sensor.docker_container_alerts_snoozed
                 state: "off"
@@ -728,7 +704,7 @@ script:
                     effective_state_initial={{ effective_state }},
                     effective_state_20m={{ persistent_effective_state }}
                   request: >-
-                    Troubleshoot and resolve the persistent Docker container outage if possible.
+                    Verify the workload on its Docker host and check the service directly. Recover it within existing authority.
                     First check binary_sensor.frigate_thermal_recovery_inhibited and sensor.proxmox02_thermal_guard.
                     If the thermal recovery block is on, unknown, or unavailable, never start Frigate or Docker14/VM 101.
                     An intentional thermal shutdown requires operator release after verified cooling.
@@ -736,13 +712,8 @@ script:
                     If it is on, unknown, or unavailable, never start or recreate WordPress or
                     reconnect its public network. The maintenance date does not release the
                     verified patched-image hold.
-                    Reply with explicit status fields:
-                    resolved=true/false,
-                    root_cause,
-                    action_taken,
-                    verification (entity plus observed state),
-                    next_action_required=true/false.
-                    Use Duplicati and related host/container telemetry to verify recovery.
+                    Report the direct readback and any specific action Carlo must take in the repair receipt.
+                    Keep delivery in the lifecycle callback.
           - conditions: "{{ op == 'clear' }}"
             sequence:
               - variables:
@@ -775,7 +746,7 @@ script:
                     {% set normalized = raw_name | regex_replace('(?i)\\s+container$', '') | trim %}
                     {{ container_key if normalized | lower in ['', 'status', 'state'] else normalized }}
               - condition: template
-                value_template: "{{ effective_state not in down_states }}"
+                value_template: "{{ effective_state not in down_states + missing_states }}"
               - service: repairs.remove
                 continue_on_error: true
                 data:
@@ -1095,22 +1066,19 @@ automation:
                 value_template: "{{ repair_kind == 'container' }}"
             sequence:
               - variables:
-                  down_states: ['off', 'stopped', 'exited', 'dead', 'restarting', 'created', 'unknown', 'unavailable']
+                  down_states: *container_down_states
+                  missing_states: *container_missing_states
               - choose:
                   - conditions: >-
-                      {{ new_state in down_states and
-                         (old_state not in down_states or
-                          (old_state in ['unknown', 'unavailable'] and
-                           new_state in ['off', 'stopped', 'exited', 'dead', 'restarting', 'created'])) and
-                         not (is_state('binary_sensor.docker_container_telemetry_degraded', 'on') and
-                              new_state in ['unknown', 'unavailable']) }}
+                      {{ new_state in down_states and old_state not in down_states }}
                     sequence:
                       - service: script.docker_container_repairs_sync
                         data:
                           entity_id: "{{ entity_id }}"
                           operation: "create"
                           delay_minutes: 5
-                  - conditions: "{{ old_state in down_states and new_state not in down_states }}"
+                  - conditions: >-
+                      {{ old_state in down_states + missing_states and new_state not in down_states + missing_states }}
                     sequence:
                       - service: script.docker_container_repairs_sync
                         data:
@@ -1206,84 +1174,6 @@ automation:
               continue_on_error: true
               data:
                 issue_id: "{{ repeat.item }}"
-
-  - alias: "Docker Containers Maintenance Prompt"
-    id: docker_containers_maintenance_prompt
-    description: "Prompt Carlo to snooze container alerts for maintenance when more than 3 containers are down."
-    mode: single
-    trigger:
-      - platform: numeric_state
-        entity_id: sensor.docker_containers_down_count
-        above: 3
-    condition:
-      - condition: state
-        entity_id: binary_sensor.docker_container_alerts_snoozed
-        state: "off"
-      - condition: template
-        value_template: >-
-          {% set down_items = state_attr('sensor.docker_containers_down_list', 'down_containers') | default([], true) | list %}
-          {{ down_items | count > 3 }}
-    action:
-      - variables:
-          down_items: "{{ state_attr('sensor.docker_containers_down_list', 'down_containers') | default([], true) | list }}"
-          down_count: "{{ down_items | count }}"
-      - service: script.notify_engine_two_button
-        data:
-          title: "Docker Maintenance Check"
-          value1: "{{ down_count }} containers are currently down."
-          value2: "Down: {{ down_items | join(', ') if (down_count | int(0) > 0) else 'none' }}"
-          who: "carlo"
-          group: "maintenance"
-          title1: "Yes, snooze 1h"
-          action1: "DOCKER_MAINTENANCE_SNOOZE_1H"
-          icon1: "sfsymbols:clock"
-          title2: "No, investigate"
-          action2: "DOCKER_MAINTENANCE_NOT_MAINTENANCE"
-          icon2: "sfsymbols:wrench.and.screwdriver"
-      - service: script.send_to_logbook
-        data:
-          topic: "DOCKER"
-          message: "Maintenance prompt sent to Carlo ({{ down_count }} down: {{ down_items | join(', ') if (down_count | int(0) > 0) else 'none' }})."
-
-  - alias: "Docker Maintenance Snooze 1H"
-    id: docker_maintenance_snooze_1h
-    description: "Snooze dynamic container alerts for one hour from a notification action."
-    mode: single
-    trigger:
-      - platform: event
-        event_type: mobile_app_notification_action
-        event_data:
-          action: DOCKER_MAINTENANCE_SNOOZE_1H
-    variables:
-      snooze_until: "{{ (now() + timedelta(hours=1)).strftime('%Y-%m-%d %H:%M:%S') }}"
-    action:
-      - service: input_datetime.set_datetime
-        target:
-          entity_id: input_datetime.docker_container_alerts_snooze_until
-        data:
-          datetime: "{{ snooze_until }}"
-      - service: script.send_to_logbook
-        data:
-          topic: "DOCKER"
-          message: "Container alerts snoozed for 1 hour (until {{ snooze_until }})."
-
-  - alias: "Docker Maintenance Declined"
-    id: docker_maintenance_declined
-    description: "Log when maintenance snooze is declined from the dynamic container prompt."
-    mode: single
-    trigger:
-      - platform: event
-        event_type: mobile_app_notification_action
-        event_data:
-          action: DOCKER_MAINTENANCE_NOT_MAINTENANCE
-    action:
-      - variables:
-          down_items: "{{ state_attr('sensor.docker_containers_down_list', 'down_containers') | default([], true) | list }}"
-          down_count: "{{ states('sensor.docker_containers_down_count') | int(0) }}"
-      - service: script.send_to_logbook
-        data:
-          topic: "DOCKER"
-          message: "Maintenance snooze declined with {{ down_count }} containers down ({{ down_items | join(', ') if (down_count | int(0) > 0) else 'none' }})."
 
   - alias: "Docker Telemetry Template Refresh"
     id: docker_telemetry_template_refresh

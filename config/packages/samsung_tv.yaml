@@ -23,6 +23,9 @@
 # Notes: Arrival wakes the TV through Roku Home, which can start the Raven exit timer.
 # Notes: Arrival retries Roku Home if TV power is not confirmed after a command.
 # Notes: TV-off is normal and remains outside always-on kiosk health alerts.
+# Notes: While Roku streams, Samstream shows one-minute local corner previews, including in guest mode.
+# Notes: Garage and doorstep honor their existing alert snoozes.
+# Notes: Doorbell video uses a portrait box. Windows and sliders show a 30-second bottom banner.
 ######################################################################
 
 input_boolean:
@@ -260,3 +263,123 @@ automation:
       - action: input_boolean.turn_on
         target:
           entity_id: input_boolean.haven
+
+  - id: living_room_tv_camera_alerts
+    alias: Living Room TV - Camera Alerts During Roku Playback
+    description: >-
+      Show a brief camera preview for a garage door opening, confirmed driveway car,
+      or person at the doorstep while a streaming app is playing on Roku.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: garage_door.opened
+        id: garage
+        target:
+          entity_id:
+            - cover.large_garage_door
+            - cover.small_garage_door
+      - trigger: occupancy.detected
+        id: driveway
+        target:
+          entity_id: binary_sensor.driveway_zone_car_occupancy
+      - trigger: state
+        id: front_door
+        entity_id: input_boolean.front_door_visit_open
+        from: 'off'
+        to: 'on'
+    conditions:
+      - condition: and
+        conditions: &roku_alert_playback
+          - condition: state
+            entity_id: media_player.samsung_q70_series_65
+            state: 'on'
+          - condition: state
+            entity_id: media_player.living_room_ultra
+            state: playing
+          - condition: state
+            entity_id: binary_sensor.living_room_roku_screensaver
+            state: 'off'
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: sensor.living_room_ultra_active_app_id
+                state: ['dev', '562859', 'unknown', 'unavailable']
+      - condition: or
+        conditions:
+          - condition: trigger
+            id: driveway
+          - condition: and
+            conditions:
+              - condition: trigger
+                id: garage
+              - condition: state
+                entity_id: timer.garage_door_reminder_snooze
+                state: idle
+          - condition: and
+            conditions:
+              - condition: trigger
+                id: front_door
+              - condition: state
+                entity_id: timer.front_door_alert_snooze
+                state: idle
+    variables:
+      alerts:
+        garage:
+          camera: camera.garagecam
+          label: Garage door opened
+        driveway:
+          camera: camera.driveway
+          label: Car in the driveway
+        front_door:
+          camera: camera.frontdoorbell
+          label: Someone at the front door
+    actions:
+      - condition: trigger
+        id: [garage, driveway, front_door]
+      - action: samstream.play_stream
+        continue_on_error: true
+        target:
+          entity_id: media_player.tv_samsung_q70_series_65_2
+        data:
+          camera: '{{ alerts[trigger.id].camera }}'
+          label: '{{ alerts[trigger.id].label }}'
+          duration: 60
+          corner_only: true
+          corner_position: top_right
+          corner_size: medium
+          corner_orientation: "{{ 'portrait' if trigger.id == 'front_door' else 'landscape' }}"
+
+  - id: living_room_tv_window_banner
+    alias: Living Room TV - Window or Slider Opened
+    mode: queued
+    triggers:
+      - trigger: state
+        id: opened
+        from: 'off'
+        to: 'on'
+        entity_id:
+          - binary_sensor.mcu1_gpio4   # Paige Window
+          - binary_sensor.mcu1_gpio10  # Dining Room Windows
+          - binary_sensor.mcu1_gpio13  # Front Den Windows
+          - binary_sensor.mcu1_gpio14  # Office Window
+          - binary_sensor.mcu2_gpio4   # Dinette Windows
+          - binary_sensor.mcu2_gpio9   # Master Slider
+          - binary_sensor.mcu2_gpio10  # Master Bathroom Window
+          - binary_sensor.mcu2_gpio12  # Main Slider
+          - binary_sensor.mcu2_gpio13  # Upstairs Bedroom Window
+          - binary_sensor.mcu2_gpio14  # Justin Window
+          - binary_sensor.mcu3_gpio4   # Stacey Bedroom Window
+          - binary_sensor.mcu3_gpio5   # Carlo Bedroom Window
+          - binary_sensor.mcu3_gpio10  # Master Bedroom Window
+          - binary_sensor.mcu3_gpio14  # Upstairs Windows
+    conditions: *roku_alert_playback
+    actions:
+      - condition: trigger
+        id: opened
+      - action: samstream.show_notification
+        target:
+          entity_id: media_player.tv_samsung_q70_series_65_2
+        data:
+          banner: true
+          message: '{{ trigger.to_state.name }} opened'
+          duration: 30

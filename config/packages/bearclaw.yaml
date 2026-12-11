@@ -55,6 +55,9 @@ command_line:
         - checks
         - checked_at
 
+barkley_repairs:
+  report_url: !secret bearclaw_security_admin_url
+
 input_boolean:
   joanna_mini_app_incident_active:
     name: Joanna Mini App Incident Active
@@ -209,6 +212,8 @@ template:
             {% set checked = as_timestamp(report.get('lastCheckedAt'), 0) %}
             {{ 'critical' if report.get('severity') == 'critical' else
                'warning' if as_timestamp(now()) - checked > 129600 or report.get('severity') != 'healthy' else 'healthy' }}
+          marketplace: >-
+            {{ (state_attr('sensor.bearclaw_status_telemetry', 'securityUpdates') | default({}, true)).get('marketplace', {}) }}
           critical_action_required: >-
             {{ (state_attr('sensor.bearclaw_status_telemetry', 'securityUpdates') | default({}, true)).get('criticalActionRequired', 0) }}
           appliance_update: >-
@@ -448,6 +453,24 @@ template:
             0
           {% endif %}
 
+      - name: Joanna Apple Health Sync
+        unique_id: joanna_apple_health_sync
+        icon: mdi:heart-sync
+        availability: >-
+          {% set data = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') or {} %}
+          {{ is_state('sensor.bearclaw_status_telemetry', 'ok') and
+             data.get('exportSync', {}).get('status') in ['ok', 'reminder', 'manual_review'] }}
+        state: >-
+          {% set data = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') or {} %}
+          {{ data.get('exportSync', {}).get('status') }}
+        attributes:
+          users: >-
+            {% set data = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') or {} %}
+            {{ data.get('exportSync', {}).get('users', []) }}
+          open_url: >-
+            {% set data = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') or {} %}
+            {{ data.get('exportSync', {}).get('openUrl') }}
+
       - name: Joanna Carlo Steps Trend
         unique_id: joanna_carlo_steps_trend
         icon: mdi:walk
@@ -602,6 +625,55 @@ template:
           {{ memory.get('stale', false) in [true, 'true', 'True', 'on', 'yes', 1, '1'] }}
 
 automation:
+  - id: joanna_apple_health_sync_repair
+    alias: Joanna Apple Health Sync Repair
+    description: Flag each overdue Apple Health export for manual review and clear it on recovery.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.joanna_apple_health_sync
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "5"
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set data = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') or {} %}
+          {{ has_value('sensor.joanna_apple_health_sync') and
+             0 <= as_timestamp(now()) - as_timestamp(data.get('generatedAt'), 0) < 180 }}
+    actions:
+      - action: repairs.list
+        data:
+          include_ignored: true
+          domain: spook
+        response_variable: repairs
+      - repeat:
+          for_each: "{{ state_attr('sensor.joanna_apple_health_sync', 'users') or [] }}"
+          sequence:
+            - variables:
+                issue: "joanna_apple_health_sync_{{ repeat.item.userKey }}"
+                exists: "{{ 'user_' ~ issue in (repairs.issues | map(attribute='issue_id') | list) }}"
+            - choose:
+                - conditions: "{{ repeat.item.status == 'manual_review' and not exists }}"
+                  sequence:
+                    - action: repairs.create
+                      data:
+                        issue_id: "{{ issue }}"
+                        title: "{{ repeat.item.userKey | title }}'s Apple Health export needs attention"
+                        severity: warning
+                        persistent: true
+                        description: >-
+                          Joanna has gone at least 14 days without current step data for {{ repeat.item.userKey | title }}.
+                          Open Health Auto Export on the unlocked iPhone and check the health-metrics automation.
+                          Use its Manual Upload to restore missing dates. The [Health dashboard](/lovelace/health)
+                          shows the current sync status.
+                - conditions: "{{ repeat.item.status == 'ok' and exists }}"
+                  sequence:
+                    - action: repairs.remove
+                      data:
+                        issue_id: "{{ issue }}"
+
   - id: joanna_appliance_security_repair
     alias: Joanna Appliance Security Repair
     description: Operator-only critical update review; fresh verified scans clear the Repair without dispatching self-updates.
@@ -854,6 +926,25 @@ automation:
                   who: carlo
                   group: vacation
                   level: active
+          - conditions: >-
+              {{ source in ['home_assistant_automation.docker_state_sync_repairs_dynamic',
+                            'home_assistant_automation.docker_telemetry_recovery'] }}
+            sequence:
+              - variables:
+                  outage: "{{ (trigger.json.get('metadata') or {}).get('docker_owner_action') }}"
+              - condition: template
+                value_template: >-
+                  {{ status == 'completed' and trigger.json.get('lane') == 'joanna.ops'
+                     and trigger.json.get('actor') == 'carlo' and outage is mapping
+                     and outage.get('target') and outage.get('readback') and (outage.get('remaining') | default('', true) | trim | length > 0) }}
+              - action: script.notify_engine
+                data:
+                  who: carlo
+                  group: maintenance
+                  tag: "docker_outage_{{ outage.target | slugify }}"
+                  title: "Joanna needs help with {{ outage.target }}"
+                  value1: "{{ outage.readback }}"
+                  value2: "{{ outage.remaining }}"
           - conditions:
               - condition: template
                 value_template: "{{ severity in ['warning', 'error', 'critical'] or status in ['failed', 'canceled'] }}"

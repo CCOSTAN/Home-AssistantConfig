@@ -7,6 +7,7 @@
 # Related Issue: 1773
 # Notes: Grid alerts use red/green outage/recovery icons; load shedding uses amber.
 # Notes: Grid status notifications require an on/off transition and ignore startup, missing telemetry, and attribute updates.
+# Notes: Outage live activity starts on grid loss. Charge updates pass the automation conditions only while the grid is down.
 # Related Issue: 1490
 # Related Issue: 1550
 # Related Issue: 1571
@@ -229,32 +230,27 @@ automation:
       - id: grid_off
         platform: state
         entity_id: binary_sensor.powerwall_grid_status
+        from: 'on'
         to: 'off'
       - id: charge_change
         platform: state
         entity_id: sensor.powerwall_charge
-    action:
-      - choose:
-          - conditions:
-              - condition: trigger
-                id: grid_off
-              - condition: template
-                value_template: >-
-                  {{ trigger.to_state is not none and trigger.from_state is not none and
-                     trigger.to_state.state not in ['unknown', 'unavailable', 'null'] and
-                     trigger.from_state.state not in ['unknown', 'unavailable', 'null'] }}
-            sequence:
-              - service: script.powerwall_outage_live_activity_update
-          - conditions:
-              - condition: trigger
-                id: charge_change
+    condition:
+      - condition: or
+        conditions:
+          - condition: trigger
+            id: grid_off
+          - condition: and
+            conditions:
               - condition: state
                 entity_id: binary_sensor.powerwall_grid_status
                 state: 'off'
               - condition: template
-                value_template: "{{ trigger.to_state is not none and trigger.to_state.state not in ['unknown', 'unavailable', 'none', ''] }}"
-            sequence:
-              - service: script.powerwall_outage_live_activity_update
+                value_template: >-
+                  {{ trigger.id == 'charge_change' and trigger.to_state is not none and
+                     trigger.to_state.state not in ['unknown', 'unavailable', 'none', ''] }}
+    action:
+      - service: script.powerwall_outage_live_activity_update
 
   - alias: "Powerwall outage - Clear live activity"
     id: 1d998f72-50df-46eb-b335-7f0d9974f89a

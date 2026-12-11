@@ -5,14 +5,26 @@
 # -------------------------------------------------------------------
 # Roku - Presence detection and remote finder - Roku media sensors and utility helpers. https://amzn.to/2Ctp8cr.
 # Related Issue: 1773
+# Related Issue: 2030
 #  Centralizes the Roku - Presence detection and remote finder package configuration and helpers.
 # -------------------------------------------------------------------
+# Notes: The fireplace Roku is powered by the TV's USB port. Availability is its TV power guard.
+# Notes: Fireplace Raven opens through the native Roku integration and shares the read-only display bridge.
+# Notes: Disable the built-in saver under Roku Settings > Theme > Screensaver wait time.
+# Notes: The restoring pause handles Roku's transient unknown app state and is independent of the living-room timer.
 ######################################################################
 input_boolean:
   living_room_remote_finder:
     name: "Living Room Remote Finder"
     initial: off
     icon: mdi:remote
+
+timer:
+  fireplace_roku_raven_pause:
+    name: Fireplace Roku Raven manual exit pause
+    duration: '00:15:00'
+    restore: true
+    icon: mdi:pause-circle-outline
 
 ##############################################################################
 ###  Automations
@@ -79,3 +91,58 @@ automation:
           value1: 'Remote has been found.'
           who: "family"
           group: 'RemoteLR'
+
+  - id: fireplace_roku_raven_after_home_idle
+    alias: Fireplace Roku - Raven after Home Idle
+    description: Open Raven after two minutes on Roku Home while the TV-powered Roku is available.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.fireplaceroku_active_app_id
+        to: '562859'
+        for:
+          minutes: 2
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.fireplace_roku_raven_pause
+    actions:
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.fireplaceroku_active_app_id
+      - condition: state
+        entity_id: remote.fireplaceroku
+        state: 'on'
+      - condition: state
+        entity_id: sensor.fireplaceroku_active_app_id
+        state: '562859'
+        for:
+          minutes: 2
+      - condition: state
+        entity_id: timer.fireplace_roku_raven_pause
+        state: idle
+      - action: media_player.select_source
+        target:
+          entity_id: media_player.fireplaceroku
+        data:
+          source: Bear Stone Raven
+
+  - id: fireplace_roku_raven_pause_after_exit
+    alias: Fireplace Roku - Pause Raven after Exit
+    description: Give viewers 15 minutes to choose something else after leaving Raven.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: sensor.fireplaceroku_active_app_id
+        from: dev
+        not_to: unavailable
+    actions:
+      - wait_template: >-
+          {{ has_value('sensor.fireplaceroku_active_app_id') or not is_state('remote.fireplaceroku', 'on') }}
+      - condition: template
+        value_template: >-
+          {{ is_state('remote.fireplaceroku', 'on') and has_value('sensor.fireplaceroku_active_app_id')
+             and not is_state('sensor.fireplaceroku_active_app_id', 'dev') }}
+      - action: timer.start
+        target:
+          entity_id: timer.fireplace_roku_raven_pause

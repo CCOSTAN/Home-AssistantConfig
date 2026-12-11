@@ -266,6 +266,8 @@
           if (entity?.state === 'error') return 'JOB ERROR';
           const security = states['sensor.joanna_security_updates'];
           if (security?.attributes?.severity === 'critical') return 'URGENT CODEX';
+          if (security?.attributes?.marketplace?.needsReview) return 'BARKLEY REVIEW';
+          if (security?.attributes?.marketplace?.coverageIssue) return 'BARKLEY SCAN';
           if (security?.state === 'waiting_vendor_patch') return 'VENDOR PATCHES';
           if (security?.state !== 'review') return security?.state === 'needs_attention' ? 'NEEDS CODEX' : 'CODEX SCAN CHECK';
           if (app !== 'off') return 'MINI APP UNKNOWN';
@@ -312,9 +314,15 @@
           ok_state: review
           alert_severity: '[[[ return entity?.attributes?.severity === "critical" ? "critical" : "warning"; ]]]'
           exception_detail: >
-            [[[ return entity?.state === 'needs_attention'
-              ? `${entity?.attributes?.services_need_review ?? 0} SERVICES NEED CODEX | OPEN JOANNA TO COPY PROMPT`
-              : 'SCAN COVERAGE NEEDS CODEX | OPEN JOANNA TO COPY PROMPT'; ]]]
+            [[[
+              const m = entity?.attributes?.marketplace;
+              const notes = [];
+              if (m?.needsReview) notes.push(`MARKETPLACE · ${m.needsReview} TO REVIEW`);
+              if (m?.coverageIssue) notes.push(m.incomplete ? `MARKETPLACE COVERAGE ${m.completed}/${m.total}` : 'CHECK MARKETPLACE SCANNER');
+              if (!notes.length) notes.push(entity?.state === 'needs_attention'
+                ? `${entity?.attributes?.services_need_review ?? 0} NEED CODEX` : 'CHECK SCAN COVERAGE');
+              return notes.join(' · ') + ' | OPEN JOANNA TO COPY PROMPT';
+            ]]]
         state_display: >
           [[[ return entity?.attributes?.severity === 'critical' ? 'URGENT CODEX' : 'NEEDS CODEX'; ]]]
         tap_action:
@@ -529,13 +537,13 @@
             [[[
               const bedroom = states['binary_sensor.bedroom_kiosk_needs_attention']?.attributes?.status;
               const kitchen = states['binary_sensor.kitchen_kiosk_needs_attention']?.attributes?.status;
-              const upstairs = states['binary_sensor.upstairs_kiosk_needs_attention']?.attributes?.status;
               const office = states['binary_sensor.office_kiosk_needs_attention']?.attributes?.status;
+              const frontOffice = states['binary_sensor.front_office_kiosk_needs_attention']?.attributes?.status;
               const issues = [];
               if (states['binary_sensor.bedroom_kiosk_needs_attention']?.state === 'on') issues.push(`BEDROOM: ${String(bedroom ?? 'ATTENTION').toUpperCase()}`);
               if (states['binary_sensor.kitchen_kiosk_needs_attention']?.state === 'on') issues.push(`KITCHEN: ${String(kitchen ?? 'ATTENTION').toUpperCase()}`);
-              if (states['binary_sensor.upstairs_kiosk_needs_attention']?.state === 'on') issues.push(`UPSTAIRS: ${String(upstairs ?? 'ATTENTION').toUpperCase()}`);
               if (states['binary_sensor.office_kiosk_needs_attention']?.state === 'on') issues.push(`OFFICE: ${String(office ?? 'ATTENTION').toUpperCase()}`);
+              if (states['binary_sensor.front_office_kiosk_needs_attention']?.state === 'on') issues.push(`FRONT OFFICE: ${String(frontOffice ?? 'ATTENTION').toUpperCase()}`);
               if (states['binary_sensor.living_room_nest_kiosk_needs_attention']?.state === 'on') issues.push(`LIVING ROOM NEST: ${String(states['binary_sensor.living_room_nest_kiosk_needs_attention']?.attributes?.status ?? 'ATTENTION').toUpperCase()}`);
               return issues.join(' \u00b7 ') || 'KIOSK TELEMETRY REQUIRES REVIEW';
             ]]]

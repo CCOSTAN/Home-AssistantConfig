@@ -1468,6 +1468,139 @@ bearstone_overview_sleep_summary:
     - font-weight: 700
     - line-height: 14px
 
+bearstone_health_sleep_timeline:
+  entity: sensor.bearclaw_status_telemetry
+  show_icon: true
+  show_state: false
+  show_name: true
+  icon: mdi:bed-clock
+  tap_action:
+    action: none
+  hold_action:
+    action: none
+  styles:
+    card:
+    - padding: 16px
+    grid:
+    - grid-template-areas: '"i n" "history history"'
+    - grid-template-columns: 22px minmax(0, 1fr)
+    - grid-template-rows: auto auto
+    - gap: 8px
+    icon:
+    - width: 20px
+    - color: var(--primary-color)
+    name:
+    - justify-self: start
+    - font-size: 17px
+    - font-weight: 700
+    custom_fields:
+      history:
+      - text-align: left
+      - min-width: 0
+      - white-space: normal
+  extra_styles: |
+    .sleep-key { font-size: 14px; font-weight: 600; }
+    .sleep-axis, .sleep-info { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .sleep-axis { margin-top: 8px; font-size: 12px; color: var(--secondary-text-color); }
+    .sleep-nights { list-style: none; margin: 0; padding: 0; }
+    .sleep-nights li { padding: 5px 0; border-top: 1px solid var(--divider-color); font-variant-numeric: tabular-nums; }
+    .sleep-info { font-size: 13px; line-height: 1.4; }
+    .sleep-nights svg { display: block; margin-top: 3px; background: var(--secondary-background-color); }
+    .sleep-bar { stroke: var(--primary-color); stroke-width: 6; }
+    .sleep-usual { stroke: var(--primary-text-color); stroke-width: 2; stroke-dasharray: 2 2; }
+    .sleep-up { stroke: var(--primary-text-color); stroke-width: 2; stroke-dasharray: 6 3; }
+    .sleep-charge { fill: var(--warning-color, #f5a623); stroke: var(--primary-text-color); stroke-width: 1.5; }
+    .sleep-charge-detail { margin-top: 3px; }
+  custom_fields:
+    history: |
+      [[[
+        const timeline = entity?.attributes?.healthInsights?.users?.[variables.person]?.sleepTimeline;
+        if (entity?.state !== 'ok' || !timeline) return 'Sleep history unavailable';
+        const baseline = (key, label) => {
+          const b = timeline.baselines?.[key];
+          return b?.bed && b?.wake ? label + ' · Bed ' + b.bed.label + ' · Up ' + b.wake.label
+            : label + ' · ' + (b?.nights ?? 0) + ' of 7 nights needed';
+        };
+        return html`
+          <div class="sleep-key">${baseline('weekday', 'Weekday')}<br>${baseline('weekend', 'Weekend')}</div>
+          <div class="sleep-info">Usual times over 30 days by wake date. Short dashes mark bedtime. Long dashes mark getting up.${timeline.nights.some(night => night.charging) ? ' A dot marks phone charging.' : ''}</div>
+          <div class="sleep-axis"><span>${timeline.axisStart}</span><span>Bed entry to wake</span><span>${timeline.axisEnd}</span></div>
+          <ul class="sleep-nights" aria-label="Seven nights by wake date">
+          ${timeline.nights.map(night => {
+            const markers = timeline.baselines?.[night.dayType];
+            return html`<li>
+            <div class="sleep-info"><strong>${night.dateLabel}</strong>
+            <span>${night.bed ? night.bed.label + ' - ' + night.wake.label : 'Bed and wake times unavailable'}</span>
+            <span>${night.duration ? night.duration + ' SleepIQ' : 'SleepIQ unavailable'}</span></div>
+            <svg width="100%" height="14" aria-hidden="true">
+              <line class="sleep-bar" x1=${(night.bed?.percent ?? 0) + '%'} x2=${(night.wake?.percent ?? 0) + '%'} y1="7" y2="7" opacity=${night.bed ? 1 : 0}></line>
+              <line class="sleep-usual" x1=${(markers?.bed?.percent ?? 0) + '%'} x2=${(markers?.bed?.percent ?? 0) + '%'} y1="0" y2="14" opacity=${markers?.bed ? 1 : 0}></line>
+              <line class="sleep-up" x1=${(markers?.wake?.percent ?? 0) + '%'} x2=${(markers?.wake?.percent ?? 0) + '%'} y1="0" y2="14" opacity=${markers?.wake ? 1 : 0}></line>
+              <circle class="sleep-charge" cx=${(night.charging?.percent ?? 0) + '%'} cy="7" r="4.5" opacity=${night.charging ? 1 : 0}></circle>
+            </svg>
+            ${night.charging || night.phoneUseLabel || night.chargingNote ? html`<div class="sleep-info sleep-charge-detail">
+              ${night.chargingNote ? html`<span>${night.chargingNote}</span>` : ''}
+              ${night.phoneUseLabel ? html`<span>${night.phoneUseLabel}</span>` : ''}
+              ${night.charging ? html`<span>Phone charging ${night.charging.label}</span>` : ''}
+              ${night.estimatedDuration ? html`<span>${night.estimatedDuration} estimated sleep</span>` : ''}
+            </div>` : ''}</li>`; })}
+          </ul>`;
+      ]]]
+
+bearstone_health_snore_mode:
+  template: bearstone_mobile_control
+  icon: mdi:bed
+  styles:
+    card:
+    - min-height: 84px
+    name:
+    - font-size: 22px
+    - line-height: 1.2
+    state:
+    - font-size: 20px
+    - line-height: 1.2
+  tap_action:
+    action: toggle
+    confirmation:
+      text: '[[[ return "Turn " + entity.attributes.friendly_name + (entity.state === "on" ? " off and select Flat?" : " on and select Snore?"); ]]]'
+  hold_action:
+    action: none
+
+bearstone_health_bed_preset:
+  show_icon: false
+  show_state: false
+  variables:
+    preset: ''
+  styles:
+    card:
+    - min-height: 68px
+    - border-radius: 16px
+    - border: '[[[ return entity?.state === variables.preset ? "2px solid var(--primary-color)" : "1px solid var(--divider-color)"; ]]]'
+    name:
+    - font-size: 24px
+    - font-weight: 700
+    - white-space: normal
+  tap_action:
+    action: '[[[ return entity?.attributes?.options?.includes(variables.preset) && !["unknown", "unavailable"].includes(entity.state) ? "call-service" : "none"; ]]]'
+    service: select.select_option
+    service_data:
+      entity_id: '[[[ return entity.entity_id; ]]]'
+      option: '[[[ return variables.preset; ]]]'
+  hold_action:
+    action: none
+
+bearstone_health_bed_controls:
+  template: bearstone_health_kpi
+  show_label: true
+  label: Bed controls
+  variables:
+    detail_layout: true
+  tap_action:
+    action: navigate
+    navigation_path: '[[[ return "#health-" + variables.person + "-bed"; ]]]'
+  hold_action:
+    action: none
+
 bearstone_health_kpi:
   template: bearstone_infra_kpi
   variables:
@@ -1524,6 +1657,126 @@ bearstone_health_kpi:
     - text-overflow: clip
     - text-align: center
     - line-height: 16px
+
+bearstone_health_sleep_estimate:
+  template: bearstone_health_kpi
+  entity: sensor.bearclaw_status_telemetry
+  icon: mdi:timer-sand
+  tap_action:
+    action: navigate
+    navigation_path: '[[[ return "#health-" + variables.person + "-sleep"; ]]]'
+  triggers_update:
+    - '[[[ return variables.bed_entity; ]]]'
+  state_display: >
+    [[[
+      const latest = entity?.state === 'ok'
+        ? entity.attributes.healthInsights?.users?.[variables.person]?.sleepTimeline?.durationTrend?.[0]
+        : null;
+      if (latest?.estimatedDuration) return latest.estimatedDuration;
+      if (latest?.sleepIqFallbackDuration) return latest.sleepIqFallbackDuration + ' SleepIQ';
+      if (latest?.inBedDuration) return latest.inBedDuration + ' in bed';
+      return states[variables.bed_entity]?.state === 'on' ? 'IN PROGRESS' : 'NO DATA';
+    ]]]
+
+bearstone_health_sleep_line:
+  entity: sensor.bearclaw_status_telemetry
+  show_name: false
+  show_icon: false
+  show_state: false
+  tap_action:
+    action: none
+  hold_action:
+    action: none
+  styles:
+    card:
+    - padding: 6px 12px 8px
+    - border: 0
+    - box-shadow: none
+    - background: transparent
+    grid:
+    - grid-template-areas: '"trend"'
+    - grid-template-columns: minmax(0, 1fr)
+    custom_fields:
+      trend:
+      - min-width: 0
+      - white-space: normal
+  extra_styles: |
+    ha-chart-base { display: block; pointer-events: auto; }
+    .sleep-trend-schedule { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 6px;
+      font-size: 12px; line-height: 1.4; text-align: left; }
+    .sleep-trend-schedule th, .sleep-trend-schedule td { padding: 4px 6px; vertical-align: top; border-top: 1px solid var(--divider-color); }
+    .sleep-trend-schedule th:first-child { width: 6.5em; }
+    .sleep-trend-schedule tbody th { font-weight: 600; }
+    .sleep-trend-schedule td span { display: inline-block; margin-inline-end: 8px; white-space: nowrap; }
+  custom_fields:
+    trend: |
+      [[[
+        const users = entity?.attributes?.healthInsights?.users;
+        const people = [
+          { id: 'carlo', name: 'Carlo', color: '#4269d0' },
+          { id: 'stacey', name: 'Stacey', color: '#f4bd4a' }
+        ];
+        const timelines = people.map(person => users?.[person.id]?.sleepTimeline);
+        const baselines = timelines.map(timeline => timeline?.baselines);
+        const histories = timelines.map(timeline => timeline?.durationTrend ?? []);
+        const dates = histories.find(nights => nights.length)?.map(night => night.date).reverse();
+        if (entity?.state !== 'ok' || !dates?.length) return 'Sleep history unavailable';
+        const series = people.map((person, index) => {
+          const history = new Map(histories[index].map(night => [night.date, night]));
+          return { ...person, type: 'line', smooth: 0.4, smoothMonotone: 'x', connectNulls: true,
+            symbol: 'emptyCircle', symbolSize: 4, showSymbol: true, showAllSymbol: true, lineStyle: { width: 1.5 }, animationDurationUpdate: 0,
+            data: dates.map(date => {
+              const night = history.get(date);
+              const minutes = night?.estimatedMinutes ?? night?.sleepIqFallbackMinutes ?? night?.inBedMinutes;
+              if (minutes == null) return null;
+              const usual = baselines[index]?.[night.dayType];
+              const duration = night.estimatedDuration ?? (night.sleepIqFallbackDuration
+                ? night.sleepIqFallbackDuration + ' SleepIQ' : night.inBedDuration + ' in bed');
+              return { value: minutes / 60, duration, night,
+                usual: usual?.bed && usual?.wake ? usual.bed.label + ' – ' + usual.wake.label : null };
+            }) };
+        });
+        if (!series.some(line => line.data.some(point => point !== null))) return 'No sleep or bed records for these nights';
+        const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+        const options = {
+          xAxis: [{ type: 'category', boundaryGap: false,
+            axisLabel: { showMinLabel: true, showMaxLabel: true, hideOverlap: true },
+            data: dates.map(date => dateLabel.format(new Date(date + 'T00:00:00Z'))) }],
+          yAxis: { type: 'value', name: 'h', nameTextStyle: { align: 'left' }, nameGap: 2,
+            scale: true, splitNumber: 5, splitLine: { show: true } },
+          grid: { top: 15, left: 1, right: 1, bottom: 0, containLabel: true },
+          legend: { type: 'custom', show: true, data: people.map(({ id, name }) => ({ id, name })) },
+          tooltip: { trigger: 'axis', renderMode: 'html', confine: true, formatter: points => html`
+            <div style="text-align:left;line-height:1.35">
+              <div><strong>${points[0]?.axisValueLabel}</strong></div>
+              ${points.filter(point => point.data?.duration).map(({ seriesName, data }) => {
+                const { duration, night, usual } = data;
+                const { bedTime, wakeTime, chargingTime, phoneUseLabel, chargingNote, dayType } = night;
+                return html`<div style="margin-top:6px">
+                  <div><strong>${seriesName} · ${duration}</strong></div>
+                  ${bedTime && wakeTime ? html`<div>Bed ${bedTime} · Up ${wakeTime}</div>` : ''}
+                  ${chargingNote ? html`<div>${chargingNote}</div>` : ''}
+                  ${phoneUseLabel ? html`<div>${phoneUseLabel}</div>` : ''}
+                  ${chargingTime ? html`<div>Charging started ${chargingTime}</div>` : ''}
+                  ${usual ? html`<div>Usual ${dayType} ${usual}</div>` : ''}
+                </div>`;
+              })}
+            </div>
+          ` }
+        };
+        const schedule = [['weekday', 'Weekday'], ['weekend', 'Weekend']].map(([key, label]) => ({
+          label, times: baselines.map(baseline => baseline?.[key])
+        }));
+        const hasUsualTimes = schedule.some(row => row.times.some(times => times?.bed && times?.wake));
+        return html`<ha-chart-base .data=${series} .options=${options} aria-label="Sleep duration by wake date"
+          @keydown=${event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}></ha-chart-base>
+          ${hasUsualTimes ? html`<table class="sleep-trend-schedule" aria-label="Usual weekday and weekend bed and wake times">
+            <thead><tr><th scope="col">Usual times</th>${people.map(person => html`<th scope="col">${person.name}</th>`)}</tr></thead>
+            <tbody>${schedule.map(({ label, times }) => html`<tr><th scope="row">${label}</th>
+              ${times.map(usual => html`<td>${usual?.bed && usual?.wake
+                ? html`<span>Bed ${usual.bed.label}</span><span>Up ${usual.wake.label}</span>` : '—'}</td>`)}</tr>`)}</tbody>
+          </table>` : ''}`;
+      ]]]
 
 bearstone_infra_update_row:
   template: bearstone_infra_list_row
@@ -1660,3 +1913,159 @@ bearstone_infra_update_tile:
     - padding-top: 0
     - text-align: left
     - line-height: 14px
+
+# The source is a backfilled array, so Home Assistant history cards cannot draw this series.
+bearstone_recorder_ingest_chart:
+  icon: mdi:chart-bar
+  show_state: false
+  tap_action:
+    action: none
+  styles:
+    card:
+    - padding: .85rem 1rem
+    grid:
+    - grid-template-areas: '"i n" "plot plot"'
+    - grid-template-columns: 24px 1fr
+    - grid-template-rows: auto auto
+    - column-gap: 8px
+    - row-gap: 8px
+    icon:
+    - width: 20px
+    name:
+    - justify-self: start
+    custom_fields:
+      plot:
+      - min-width: 0
+      - width: 100%
+      - text-align: left
+  extra_styles: |
+    .recorder-ingest {
+      container-type: inline-size;
+      color: var(--secondary-text-color);
+      font-size: .875rem;
+      line-height: 1.2;
+    }
+    .recorder-ingest-grid {
+      display: grid;
+      grid-template-columns: 4.5ch minmax(0, 1fr);
+      column-gap: .55rem;
+      row-gap: .5rem;
+      padding: .55rem .25rem 0 0;
+    }
+    .recorder-ingest-values {
+      position: relative;
+      font-variant-numeric: tabular-nums;
+    }
+    .recorder-ingest-values span {
+      position: absolute;
+      inset-inline-end: 0;
+      transform: translateY(-50%);
+    }
+    .recorder-ingest-plot {
+      display: block;
+      width: 100%;
+      height: 12rem;
+      height: clamp(10rem, 20cqi, 13.75rem);
+      overflow: visible;
+    }
+    .recorder-ingest-dates {
+      grid-column: 2;
+      display: flex;
+      justify-content: space-between;
+      white-space: nowrap;
+    }
+    @container (max-width: 17rem) {
+      .recorder-ingest-dates span:nth-child(even) {
+        display: none;
+      }
+    }
+    .recorder-ingest-legend {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: .3rem 1rem;
+      padding: .6rem 0 .15rem;
+    }
+    .recorder-ingest-legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: .35rem;
+    }
+    .recorder-ingest-legend i {
+      display: inline-block;
+      border-radius: 1px;
+    }
+    .recorder-ingest-legend .rows {
+      width: .55rem;
+      height: .55rem;
+      background: var(--info-color, #5b96c3);
+    }
+    .recorder-ingest-legend .average {
+      width: .8rem;
+      height: 2px;
+      background: var(--warning-color, #cb7529);
+    }
+  custom_fields:
+    plot: |
+      [[[
+        const rows = entity?.attributes?.daily;
+        const day = 86400000;
+        const values = Array.isArray(rows) ? rows.flatMap(([date, count, mean]) => {
+          if (typeof date !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(date) ||
+              !Number.isFinite(count) || count < 0) return [];
+          const time = Date.parse(date + 'T00:00:00Z');
+          return Number.isFinite(time) ? [{date, time, count, mean}] : [];
+        }).sort((a, b) => a.time - b.time) : [];
+        if (!values.length) return 'Recorder history is unavailable.';
+
+        const end = values.at(-1).time;
+        const start = end - 89 * day;
+        const days = values.filter(row => row.time >= start);
+        const width = 780, height = 210;
+        const peak = Math.max(1, ...days.flatMap(({count, mean}) => [count, Number.isFinite(mean) ? mean : 0]));
+        const interval = 10 ** Math.floor(Math.log10(peak / 4));
+        const step = Math.ceil(peak / (4 * interval)) * interval;
+        const x = time => ((time - start) / day + 0.5) * width / 90;
+        const y = value => height * (1 - value / (4 * step));
+        const countColor = 'var(--info-color, #5b96c3)';
+        const meanColor = 'var(--warning-color, #cb7529)';
+        const dates = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', timeZone: 'UTC'});
+        const labels = new Intl.NumberFormat(undefined, {notation: 'compact', maximumFractionDigits: 1});
+        const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 0});
+        const levels = [4, 3, 2, 1, 0].map(level => level * step);
+        const grid = levels.map(value => `
+          <path d="M0 ${y(value)}H${width}" stroke="var(--divider-color, #888)" stroke-opacity=".65" vector-effect="non-scaling-stroke"/>
+        `).join('');
+        const valuesAxis = levels.map((value, i) =>
+          `<span style="top:${i * 25}%">${labels.format(value)}</span>`
+        ).join('');
+        const bars = days.map(({date, time, count, mean}) =>
+          `<rect x="${x(time) - 3}" y="${y(count)}" width="6" height="${Math.max(height - y(count), 0.5)}" fill="${countColor}" fill-opacity=".82" data-count="${count}"><title>${date}: ${number.format(count)} rows${Number.isFinite(mean) ? ', 7-day average ' + number.format(mean) + ' rows' : ''}</title></rect>`).join('');
+        let previous = null;
+        const trend = days.map(({time, mean}) => {
+          if (!Number.isFinite(mean)) { previous = null; return ''; }
+          const command = previous === time - day ? 'L' : 'M';
+          previous = time;
+          return `${command}${x(time)} ${y(mean)}`;
+        }).join(' ');
+        const dateAxis = [0, 22, 45, 67, 89].map(offset =>
+          `<span>${dates.format(start + offset * day)}</span>`
+        ).join('');
+        return `
+          <div class="recorder-ingest">
+            <div class="recorder-ingest-grid">
+              <div class="recorder-ingest-values" aria-hidden="true">${valuesAxis}</div>
+              <svg class="recorder-ingest-plot" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none"
+                   role="img" aria-label="Daily recorder rows and seven-day average over 90 days">
+                ${grid}${bars}
+                <path data-series="seven-day-average" d="${trend}" fill="none" stroke="${meanColor}"
+                      stroke-width="2.25" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+              </svg>
+              <div class="recorder-ingest-dates" aria-hidden="true">${dateAxis}</div>
+            </div>
+            <div class="recorder-ingest-legend">
+              <span><i class="rows" aria-hidden="true"></i>Daily state rows</span>
+              <span><i class="average" aria-hidden="true"></i>7-day average</span>
+            </div>
+          </div>`;
+      ]]]

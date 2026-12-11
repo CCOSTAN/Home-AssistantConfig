@@ -69,34 +69,49 @@
     - action: scene.apply
       data:
         entities: "{{ return_states }}"
+    # The scene call can finish before the bulbs report off. Keep the alert
+    # active during those reports, including when another opening is queued.
+    - wait_template: >-
+        {% set pending = namespace(found=false) %}
+        {% for lamp, saved in return_states.items() if saved.state == 'off' %}
+          {% if is_state(lamp, 'on') %}
+            {% set pending.found = true %}
+            {% break %}
+          {% endif %}
+        {% endfor %}
+        {{ not pending.found }}
+      timeout: '00:00:15'
 
 - alias: Living Room Clear Stale Entry Red
   id: living_room_clear_stale_entry_red
-  mode: restart
+  mode: parallel
   triggers:
     - trigger: state
       entity_id: *entry_lamps
       attribute: hs_color
-    - trigger: template
-      value_template: &secure_and_idle >-
-        {{ is_state('group.entry_points', 'off') and
-           is_state('group.garage_doors', 'closed') and
-           is_state_attr('automation.living_room_red_on_entry_garage_open', 'current', 0) }}
+      id: lamp_report
     - trigger: homeassistant
       event: start
     - trigger: event
       event_type: automation_reloaded
   conditions:
     - condition: template
-      value_template: *secure_and_idle
+      value_template: >-
+        {{ is_state('group.entry_points', 'off') and
+           is_state('group.garage_doors', 'closed') and
+           is_state_attr('automation.living_room_red_on_entry_garage_open', 'current', 0) }}
   actions:
-    # A bulb can report its retained alert color when it comes back online.
+    # A single bulb's report must never recolor neighbors still turning off.
+    # Startup, reload and manual recovery can still reconcile the whole room.
     - variables:
         lamps: *entry_lamps
+        candidates: >-
+          {{ [trigger.entity_id] if trigger is defined and trigger.id | default('') == 'lamp_report'
+             else lamps }}
     - variables:
         stale_red: >-
           {% set ns = namespace(lamps=[]) %}
-          {% for lamp in expand(lamps) if lamp.state == 'on' %}
+          {% for lamp in expand(candidates) if lamp.state == 'on' %}
             {% set hs = lamp.attributes.get('hs_color') %}
             {# Hue bulbs can report pure red as 10 degrees after gamut conversion. #}
             {% if hs and hs[1] >= 90 and (hs[0] <= 12 or hs[0] >= 350) %}

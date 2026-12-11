@@ -335,7 +335,13 @@ template:
         unit_of_measurement: "Wh"
         conditions:
           - "{{ snapshot_source_entity == 'sensor.juicebox_energy_lifetime' }}"
-        state: "{{ snapshot_state }}"
+        # This snapshot continues to publish Wh, including after a display-unit override.
+        state: >-
+          {% if trigger.platform != 'event' and trigger.to_state.attributes.unit_of_measurement == 'kWh' %}
+            {{ (snapshot_state | float * 1000) | round(3) }}
+          {% else %}
+            {{ snapshot_state }}
+          {% endif %}
 
       - name: "JuiceBox Session Energy Last Known"
         unique_id: juicebox_session_energy_last_known

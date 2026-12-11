@@ -3,11 +3,13 @@
 # For more info visit https://www.vcloudinfo.com/click-here
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
-# Medicine Reminders - Take medicine notifications - Medication reminder timers and alerts.
+# Medicine Reminders - Daily and weekly actionable evening reminders.
 # Related Issue: 2008
-#  Centralizes the Medicine Reminders - Take medicine notifications package configuration and helpers.
+#  Both routines use the same evening schedule and home-arrival check.
 # -------------------------------------------------------------------
-# Notes: Reminders and completion notifications share a tag so only the latest remains.
+# Each routine has its own notification tag. Private display text lives in secrets.
+# Weekly buttons identify the scheduled date and expire when the next cycle starts.
+# Send weekly confirmations to individual phones to keep them off the kiosk feed.
 ######################################################################
 input_boolean:
   medicine:
@@ -16,24 +18,35 @@ input_boolean:
     icon: mdi:tablet
 
 automation:
-  - alias: Medicine Reminder
-    id: 78c47087-8242-470c-97d1-3dc5747ed576
-    initial_state: true
+  - alias: Evening Reminder Schedule
+    id: evening_reminder_schedule
     trigger:
       - platform: time_pattern
         minutes: '/45'
       - platform: time
-        at: '21:30:00'
+        at: &evening_reminder_time '21:30:00'
       - platform: state
         entity_id: person.carlo
         to: 'home'
 
     condition:
       - condition: time
-        after: '21:30:00'
+        after: *evening_reminder_time
       - condition: state
         entity_id: person.carlo
         state: 'home'
+    action:
+      - event: evening_reminder_due
+        event_data:
+          iso_weekday: "{{ now().isoweekday() }}"
+
+  - alias: Medicine Reminder
+    id: 78c47087-8242-470c-97d1-3dc5747ed576
+    initial_state: true
+    trigger:
+      - platform: event
+        event_type: evening_reminder_due
+    condition:
       - condition: state
         entity_id: input_boolean.medicine
         state: 'off'
@@ -41,9 +54,9 @@ automation:
     action:
       - service: script.notify_engine_two_button
         data:
-          title: 'Medicine Alert!'
-          value1: 'Please take your Medicine!'
-          title1: 'Took Medicine'
+          title: !secret daily_reminder_title
+          value1: !secret daily_reminder_message
+          title1: !secret daily_reminder_button
           action1: 'TABLET_TAKEN'
           icon1: 'sfsymbols:arrow.up.circle'
           who: "carlo"
@@ -61,28 +74,60 @@ automation:
       - service: input_boolean.turn_on
         entity_id: input_boolean.medicine
 
-  # - alias: Remind Me Later
-  #   id: 79b49c85-f832-47d7-b02d-bff099ef6fbc
-  #   trigger:
-  #     platform: event
-  #     event_type: mobile_app_notification_action
-  #     event_data:
-  #       action: NOT_HOME
-  #   action:
-  #     - service: script.notify_engine_two_button
-  #       data:
-  #         title: 'Medicine Reminder'
-  #         value1: 'Ok. I will remind you when you get home.'
-  #         who: 'carlo'
-  #         group: 'Medicine'
-  #     - wait_template: >-
-  #         {{ states.person.carlo.state == 'home' }}
-  #     - service: script.notify_engine_two_button
-  #       data:
-  #         title: 'Medicine Reminder'
-  #         value1: 'Now that your home, please take your medicine!'
-  #         who: 'carlo'
-  #         group: 'Medicine'
+  - alias: Weekly Routine Reminder
+    id: weekly_routine_reminder
+    triggers:
+      - trigger: event
+        event_type: evening_reminder_due
+        event_data:
+          iso_weekday: !secret weekly_routine_iso_weekday
+    variables:
+      reminder_time: *evening_reminder_time
+    conditions:
+      - >
+        {{ as_timestamp(state_attr('automation.weekly_routine_acknowledged', 'last_triggered'), 0)
+           < as_timestamp(today_at(reminder_time)) }}
+    actions:
+      - action: script.notify_engine
+        data:
+          title: !secret weekly_routine_title
+          value1: !secret weekly_routine_message
+          title1: !secret weekly_routine_button
+          action1: "WEEKLY_ROUTINE_DONE_{{ now().date() }}"
+          icon1: 'sfsymbols:checkmark.circle.fill'
+          notification_icon: !secret weekly_routine_icon
+          color: '#00796B'
+          who: carlo
+          group: weekly_routine
+          tag: weekly_routine_reminder
 
-
-## Reminders to take my Medicine! - End.
+  - alias: Weekly Routine Acknowledged
+    id: weekly_routine_acknowledged
+    mode: single
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+    variables:
+      weekly_day: !secret weekly_routine_iso_weekday
+      reminder_time: *evening_reminder_time
+      cycle_start: >-
+        {% set current = now() %}
+        {% set scheduled = today_at(reminder_time) - timedelta(days=(current.isoweekday() - weekly_day) % 7) %}
+        {{ (scheduled if scheduled <= current else scheduled - timedelta(weeks=1)).isoformat() }}
+    conditions:
+      - "{{ trigger.event.data.get('action') == 'WEEKLY_ROUTINE_DONE_' ~ cycle_start[:10] }}"
+      - "{{ as_timestamp(this.attributes.get('last_triggered'), 0) < as_timestamp(cycle_start) }}"
+    actions:
+      - repeat:
+          for_each: [carlo, stacey]
+          sequence:
+            - action: script.notify_engine
+              continue_on_error: true
+              data:
+                title: !secret weekly_complete_title
+                value1: !secret weekly_complete_message
+                notification_icon: !secret weekly_routine_icon
+                color: '#00796B'
+                who: "{{ repeat.item }}"
+                group: weekly_routine
+                tag: weekly_routine_reminder

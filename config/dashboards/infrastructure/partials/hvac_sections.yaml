@@ -9,7 +9,7 @@
 # Related Issue: 1817
 # Notes: Downstairs filter maintenance is due at 550 runtime hours; upstairs remains 450 hours.
 # Notes: Reset actions reuse the existing HVAC maintenance scripts; no staging helpers are introduced.
-# Notes: Read-only schedule cards document the climate package; live context imports its policy macro.
+# Notes: The cooling plan reads the scheduler policy; the 24-hour timeline uses the thermostat's recorded attributes.
 # Notes: Daily cooling bars use changes in the cumulative runtime statistic, integrated in hours; today's bar is partial.
 ######################################################################
 
@@ -285,8 +285,9 @@
       grid-template-columns: repeat(4, minmax(0, 1fr))
       grid-template-areas: |
         "heading heading heading heading"
-        "current day bedtime guests"
-        "runtime runtime plan plan"
+        "indoor target activity guests"
+        "plan plan plan plan"
+        "timeline timeline runtime runtime"
       grid-auto-flow: row
       grid-auto-rows: min-content
       grid-gap: 12px
@@ -296,10 +297,11 @@
           grid-template-columns: repeat(2, minmax(0, 1fr))
           grid-template-areas: |
             "heading heading"
-            "current day"
-            "runtime runtime"
-            "bedtime guests"
+            "indoor target"
+            "activity guests"
             "plan plan"
+            "timeline timeline"
+            "runtime runtime"
     cards:
     # Downstairs schedule: short values use existing shared KPI templates.
     - type: custom:button-card
@@ -312,10 +314,24 @@
     - type: custom:button-card
       template: bearstone_infra_kpi
       entity: climate.downstairs
+      name: Indoor Temp
+      icon: mdi:home-thermometer-outline
+      view_layout:
+        grid-area: indoor
+      state_display: >
+        [[[
+          const room = entity?.attributes.current_temperature;
+          return entity && !['unknown', 'unavailable'].includes(entity.state) && Number.isFinite(room)
+            ? `${room}\u00b0F` : 'UNAVAILABLE';
+        ]]]
+
+    - type: custom:button-card
+      template: bearstone_infra_kpi
+      entity: climate.downstairs
       name: Current Target
       icon: mdi:thermostat
       view_layout:
-        grid-area: current
+        grid-area: target
       state_display: >
         [[[
           if (!entity || ['unknown', 'unavailable'].includes(entity.state)) return 'UNAVAILABLE';
@@ -327,23 +343,17 @@
 
     - type: custom:button-card
       template: bearstone_infra_kpi
-      name: 8 AM Every Day
-      icon: mdi:weather-sunny
+      entity: climate.downstairs
+      name: System Activity
+      icon: mdi:hvac
       view_layout:
-        grid-area: day
-      state_display: "80\u00b0F"
-      tap_action:
-        action: none
-
-    - type: custom:button-card
-      template: bearstone_infra_kpi
-      name: Bedtime - 6 Min
-      icon: mdi:bed
-      view_layout:
-        grid-area: bedtime
-      state_display: "77\u00b0F"
-      tap_action:
-        action: none
+        grid-area: activity
+      state_display: >
+        [[[
+          if (!entity || ['unknown', 'unavailable'].includes(entity.state)) return 'UNAVAILABLE';
+          const action = entity.attributes.hvac_action;
+          return action ? action.toUpperCase() : (entity.state === 'off' ? 'OFF' : 'UNKNOWN');
+        ]]]
 
     - type: custom:button-card
       template: bearstone_infra_kpi
@@ -353,7 +363,75 @@
       view_layout:
         grid-area: guests
       state_display: >
-        [[[ return entity?.state === 'on' ? '76\u00b0F - ACTIVE' : '76\u00b0F WHEN ON'; ]]]
+        [[[ return ({on: 'ON - 76\u00b0F', off: 'OFF'})[entity?.state] ?? 'UNAVAILABLE'; ]]]
+
+    # Markdown uses the controller's decision and match check directly.
+    - type: markdown
+      view_layout:
+        grid-area: plan
+      content: |-
+        {% from 'downstairs_hvac.jinja' import downstairs_policy, downstairs_matches %}
+        {% set plan = downstairs_policy() | from_json %}
+        {% set reason = plan.reason %}
+        {% set labels = {'day schedule': 'Daytime schedule', 'sleep schedule': 'Bedtime schedule',
+          'humidity cycle': 'Drying downstairs air', 'guest mode': 'Guest Mode',
+          'family away': 'Away Eco', 'manual temperature': 'Manual temperature hold',
+          'manual eco': 'Manual Eco hold', 'manual off': 'Manually switched off',
+          'grid outage': 'Grid outage protection', 'entry open': 'Open door or window',
+          'safety recovery delay': 'Waiting for power or doors to stay stable'} %}
+        {% set online = has_value('climate.downstairs') %}
+        {% set next_step %}
+          {% if not online %}
+            Waiting for the downstairs thermostat to reconnect.
+          {% elif reason == 'grid outage' %}
+            Cooling can resume after 10 minutes of stable grid power.
+          {% elif reason == 'entry open' %}
+            Cooling can resume after all monitored doors and windows stay closed for 5 minutes.
+          {% elif not plan.valid %}
+            The scheduler will recheck once its inputs are ready and any protection delay has passed.
+          {% elif reason == 'manual off' %}
+            Turn cooling on or use Resume Downstairs HVAC Schedule to end the hold.
+          {% elif reason == 'family away' %}
+            When someone returns, the scheduler restores the current period or a valid manual hold.
+          {% elif reason in ['manual temperature', 'manual eco'] %}
+            The hold clears at the next bedtime transition, 8 a.m. reset, Guest Mode change, or manual resume.
+          {% elif reason == 'guest mode' %}
+            Turning off Guest Mode returns control to the schedule.
+          {% elif reason == 'humidity cycle' %}
+            {% set end = as_timestamp(state_attr('timer.downstairs_humidity_cycle', 'finishes_at'), none) %}
+            Drying ends {% if end is not none %}by {{ (end | timestamp_custom('%I:%M %p')).lstrip('0') }}{% else %}within 20 minutes{% endif %},
+            or sooner at 58% humidity or 75&#176;F. The scheduler then rechecks the target.
+          {% elif plan.phase == 'day' %}
+            Bedtime sets 77&#176;F after both beds are occupied for 6 minutes between sunset and 8 a.m.
+            The daily reset is 80&#176;F at 8 a.m.
+          {% else %}
+            The 8 a.m. reset returns the target to 80&#176;F, even if both beds are still occupied.
+          {% endif %}
+        {% endset %}
+        **Why** &nbsp;{{ labels.get(reason, reason | capitalize) if online else 'Thermostat unavailable' }}{% if online and plan.valid and not (downstairs_matches(plan) | from_json) %} &mdash; waiting for the thermostat to match{% elif online and not plan.valid %} &mdash; schedule changes paused{% endif %}.
+
+        **Up next** &nbsp;{{ next_step.split() | join(' ') }}
+
+        <details><summary>Schedule and humidity details</summary>
+        <p>Daytime is 80&#176;F. Bedtime is 77&#176;F until the 8 a.m. reset. Getting out of bed keeps the bedtime target.</p>
+        <p>Guest Mode sets 76&#176;F and prevents Away Eco. With Guest Mode off, 10 minutes away starts Eco. Temperature and Eco holds clear at bedtime, the morning reset, or a Guest Mode change. Manual Off lasts until cooling is switched on or the schedule is resumed.</p>
+        <p>Downstairs humidity: {{ states('sensor.downstairs_humidity') ~ '%' if has_value('sensor.downstairs_humidity') else 'unavailable' }}. {% if is_state('automation.humidity_control', 'off') %}Humidity control is switched off. {% endif %}After an hour above 60%, idle cooling can dry the house at 75&#176;F for up to 20 minutes while someone is home. Drying stops at 58% or 75&#176;F, with at least two hours between starts.</p>
+        <p>An open entry pauses cooling after 5 minutes. A grid outage pauses it after 6 minutes. Recovery requires 5 minutes with entries closed or 10 minutes with stable power.</p>
+        </details>
+
+        <small>Shading on the 24-hour timeline marks when the AC ran.</small>
+
+    # Core history-graph reads room temperature, target and cooling intervals
+    # from one climate entity. A single-metric graph loses the activity overlay.
+    - type: history-graph
+      title: Cooling - Last 24 Hours
+      hours_to_show: 24
+      show_names: true
+      expand_legend: true
+      view_layout:
+        grid-area: timeline
+      entities:
+      - climate.downstairs
 
     # Fallback: Core statistics-graph provides calendar-day changes from the
     # existing sum statistic; mini-graph-card uses raw history instead.
@@ -371,69 +449,3 @@
       entities:
       - entity: sensor.downstairs_ac_runtime_raw
         name: Cooling hours
-
-    # Fallback: Markdown wraps policy explanations and renders the existing
-    # controller macro; KPI/list templates cannot safely fit this much text.
-    - type: markdown
-      view_layout:
-        grid-area: plan
-      content: >-
-        {% from 'downstairs_hvac.jinja' import downstairs_policy %}
-        {% set plan = downstairs_policy() | from_json %}
-        {% set labels = {'day schedule': 'Daytime schedule', 'sleep schedule': 'Bedtime schedule',
-          'humidity cycle': 'Drying downstairs air', 'guest mode': 'Guest Mode',
-          'family away': 'Away Eco', 'manual temperature': 'Manual temperature hold',
-          'manual eco': 'Manual Eco hold', 'manual off': 'Manually switched off',
-          'grid outage': 'Grid outage protection', 'entry open': 'Open-door/window protection'} %}
-        {% set climate_ok = has_value('climate.downstairs') %}
-        {% set action = state_attr('climate.downstairs', 'hvac_action') %}
-        **Current plan:** {{ labels.get(plan.reason, plan.reason | capitalize) if climate_ok else 'Thermostat unavailable' }}.
-        {% if not plan.valid %}Waiting for reliable sensors or the protection delay.{% endif %}
-        {% if climate_ok and action in ['cooling', 'idle', 'off'] %}
-        {{ {'cooling': 'Cooling now.', 'idle': 'Cooling is idle.', 'off': 'System is off.'}[action] }}
-        {% endif %}
-
-
-        {% set humidity = states('sensor.downstairs_humidity') %}
-        **Downstairs humidity** {{ humidity ~ '%' if is_number(humidity) else 'reading unavailable' }}.
-        {% if climate_ok and plan.reason == 'humidity cycle' %}
-        {% set deadline = as_timestamp(state_attr('timer.downstairs_humidity_cycle', 'finishes_at'), none) %}
-        {% if deadline is not none %}This cycle ends by {{ (deadline | timestamp_custom('%I:%M %p')).lstrip('0') }}.{% endif %}
-        {% elif is_state('automation.humidity_control', 'off') %}
-        Humidity control is switched off.
-        {% endif %}
-        After a full hour above 60%, Home Assistant can set the cooling target to 75&#176;F
-        if someone is home, the AC is idle, and downstairs is warmer than 75&#176;F.
-        Drying ends at 58% humidity, at a room temperature of 75&#176;F, or after 20 minutes,
-        whichever comes first. The current schedule or hold then resumes.
-        Cycles start at least two hours apart.
-
-
-        **Next routine change:**
-        {% if plan.phase == 'day' %}
-        77&#176;F after both beds are occupied for 6 minutes, from sunset until 8:00 a.m.
-        {% elif plan.phase == 'sleep' %}
-        80&#176;F at 8:00 a.m., even if you are still in bed.
-        {% else %}
-        Waiting for the day/bedtime period.
-        {% endif %}
-        Guest Mode, manual holds, away Eco, and door or power protections take priority over scheduled cooling and drying.
-
-
-        - **Daily rhythm:** 80&#176;F from 8:00 a.m. until bedtime; 77&#176;F overnight.
-          Getting out of bed does not change the target. Cooling only; no heating.
-
-        - **Guests and away:** Guest Mode selects 76&#176;F and prevents away Eco.
-          With guests off, 10 minutes with the family away selects Eco.
-          Returning home restores the current period or a valid manual hold.
-
-        - **Your dial adjustments:** Temperature and Eco holds last until bedtime, 8:00 a.m.,
-          a Guest Mode change, or Resume Schedule. Manual Off stays off until you turn cooling
-          back on or resume. Guest changes clear temperature/Eco holds; you can still adjust during a party.
-
-        - **Openings and power:** Open doors/windows pause cooling after 5 minutes;
-          closing them allows recovery after 5 minutes. Grid outages pause after 6 minutes,
-          with recovery after 10 minutes of stable grid power.
-
-        Cooling history shows hours per day; today is still in progress.
-        Home Assistant owns this downstairs plan. Upstairs keeps its existing controls.
