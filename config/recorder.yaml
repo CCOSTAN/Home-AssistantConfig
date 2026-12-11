@@ -27,6 +27,7 @@
 # Notes: Kiosk point-in-time URLs, timestamps, active/detail views, timers, CPU load, and RAM telemetry are live-only; keep illuminance and CPU temperature for lighting calibration and thermal trends.
 # Notes: UniFi AP CPU, memory, and per-AP/aggregate client counts are live-only; zero-client Repairs and curated WIRELESS logbook events retain actionable incidents.
 # Notes: Security reviews and raw BearClaw poll snapshots are live-only; keep the private report and existing curated dispatch trends instead.
+# Notes: Repeated automation runs, individual CPU core temperatures, and office kiosk CPU/RAM are live-only. Keep incident and CPU package history.
 ######################################################################
 db_url: !secret recorder_db_url
 purge_keep_days: 180
@@ -68,6 +69,7 @@ include:
     - sensor.carlo_maxpro_steps
     - sensor.stacey_iphone11_average_active_pace
     - sensor.stacey_iphone11_battery_state
+    - sensor.stacey_iphone11_battery_state_2
     - sensor.stacey_iphone11_distance
     - sensor.stacey_iphone11_floors_ascended
     - sensor.stacey_iphone11_floors_descended
@@ -243,6 +245,25 @@ exclude:
 
   entities:
     - automation.update_garage_get_status
+    - automation.tesla_model_y_high_home_charge_rate_alert
+    - automation.tesla_model_y_refresh_home_charge_verification
+    - automation.infrastructure_eaton_low_voltage_grace_period
+    - automation.powerwall_outage_refresh_live_activity
+    - automation.fresh_air_reminder_lifecycle
+    - automation.proxmox_disk_pressure_repair_issues
+    # Thermal alerts and graphs use each host's CPU package temperature.
+    - sensor.proxmox1_core_0_temperature
+    - sensor.proxmox1_core_1_temperature
+    - sensor.proxmox1_core_2_temperature
+    - sensor.proxmox1_core_3_temperature
+    - sensor.proxmox2_core_0_temperature
+    - sensor.proxmox2_core_1_temperature
+    - sensor.proxmox2_core_2_temperature
+    - sensor.proxmox2_core_3_temperature
+    - sensor.proxmox03_core_0_temperature
+    - sensor.proxmox03_core_1_temperature
+    - sensor.proxmox03_core_2_temperature
+    - sensor.proxmox03_core_3_temperature
     - input_text.docker_telemetry_recovery
     - input_text.infra_nebula_sync_retry
     - automation.docker_telemetry_recovery
@@ -268,6 +289,16 @@ exclude:
     - sensor.kingcrafthomes_com_days_until_expiration
     - sensor.vcloudinfo_com_days_until_expiration
     # Kiosk Satellite operational state is useful now, not as history.
+    - sensor.front_office_show_cpu_usage
+    - sensor.front_office_show_ram_available
+    - sensor.office_kiosk_native_feed
+    - sensor.show_household_native_feed
+    - sensor.kitchen_kiosk_hourly_forecast
+    - sensor.front_office_show_native_dashboard
+    - sensor.kitchen_show_native_dashboard
+    - sensor.office_show_native_dashboard
+    - sensor.office_show_cpu_usage
+    - sensor.office_show_ram_available
     - sensor.kitchen_show_active_camera_view
     - sensor.kitchen_show_cpu_usage
     - sensor.kitchen_show_current_page
@@ -276,6 +307,9 @@ exclude:
     - sensor.kitchen_show_ram_available
     - sensor.kitchen_show_ram_total
     - sensor.kitchen_show_remote_admin
+    - input_text.office_rack_native_notice
+    - input_text.front_office_native_notice
+    - input_text.kitchen_native_notice
     - input_text.kitchen_kiosk_detail_view
     - binary_sensor.kiosk_garage_camera_active
     - timer.kitchen_kiosk_detail_display

@@ -8,6 +8,8 @@
 #  Database growth, daily ingest, ranked writers, server health, and tuning.
 # -------------------------------------------------------------------
 # Notes: Writer shares count Recorder state rows over completed local days.
+# Chart migration: https://youtu.be/vVjSs97Q-t4
+# Guide: https://www.vcloudinfo.com/2026/12/replacing-apexcharts-card-home-assistant-dashboards.html
 ######################################################################
 
 # -------------------------------------------------------------------
@@ -127,54 +129,17 @@
       card_mod:
         style: !include /config/dashboards/infrastructure/card_mod/infra_card.yaml
 
-# ApexCharts renders backfilled daily counts immediately from the snapshot.
+# The recorder snapshot already contains the historical daily counts and averages.
 - type: grid
   column_span: 4
   cards:
-  - type: custom:apexcharts-card
+  - type: custom:button-card
+    template: bearstone_recorder_ingest_chart
+    name: Recorder Ingest (90 Days)
+    entity: sensor.mariadb_recorder_workload
     grid_options:
       columns: full
-    header:
-      show: true
-      title: Recorder Ingest (90 Days)
-    graph_span: 90d
-    span:
-      end: day
-      offset: "-1d"
-    apex_config:
-      chart:
-        height: 260
-      legend:
-        show: true
-      tooltip:
-        x:
-          format: 'MMM d, yyyy'
-      yaxis:
-        labels:
-          formatter: "EVAL:function(n) { return Math.round(n / 1000) + 'k'; }"
-      plotOptions:
-        bar:
-          columnWidth: '80%'
-    series:
-    - entity: sensor.mariadb_recorder_workload
-      name: Daily state rows
-      type: column
-      unit: rows
-      color: '#5b96c3'
-      float_precision: 0
-      data_generator: |
-        return (entity.attributes.daily || []).map(([date, count]) =>
-          [new Date(date + 'T12:00:00').getTime(), count]);
-    - entity: sensor.mariadb_recorder_workload
-      name: 7-day average
-      type: line
-      unit: rows
-      color: '#cb7529'
-      stroke_width: 3
-      float_precision: 0
-      data_generator: |
-        return (entity.attributes.daily || []).map(([date, , mean]) =>
-          [new Date(date + 'T12:00:00').getTime(), mean]);
+      rows: auto
     card_mod:
       style: !include /config/dashboards/infrastructure/card_mod/infra_card.yaml
 
