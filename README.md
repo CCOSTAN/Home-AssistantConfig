@@ -22,7 +22,14 @@ Live, personal Home Assistant configuration shared for **browsing and inspiratio
 
 [Watch the 26-second introduction to Bear Stone Smart Home](https://youtu.be/zGrHYVNR7sQ)
 
-### Latest video: What’s Filling My Home Assistant Database?
+### Latest video: PSA: Patch Home Assistant Now! The 2026.12.2 Security Fix
+[![Remote Access Down? Home Assistant Core security update](https://www.vcloudinfo.com/wp-content/uploads/2026/12/home-assistant-remote-access-down-2026-12-2-1024x576.jpg)](https://youtu.be/vQxf-9EB3eE)
+
+My local dashboard still worked while Home Assistant Link repeatedly disconnected. The video shows the orjson repair, the Core update, and the same remote sign-in page working again.
+
+[![Security PSA on YouTube](https://img.shields.io/badge/Watch-Security%20PSA-FF0000?logo=youtube&logoColor=white)](https://youtu.be/vQxf-9EB3eE) [![Written patch guide](https://img.shields.io/badge/vCloudInfo-Patch%20guide-21759B?logo=wordpress&logoColor=white)](https://www.vcloudinfo.com/2026/12/home-assistant-remote-access-down-2026-12-2.html) [![Core release notes](https://img.shields.io/badge/GitHub-Core%202026.12.2-lightgrey?logo=github&logoColor=black)](https://github.com/home-assistant/core/releases/tag/2026.12.2)
+
+### Recorder database walkthrough
 [![Home Assistant Recorder database walkthrough](https://www.vcloudinfo.com/wp-content/uploads/2026/11/whats-filling-my-home-assistant-recorder-database-thumbnail-1024x576.jpg)](https://youtu.be/aSqmCvG_6_8)
 
 The largest entry in our database occupied 1.41 GB and wrote zero state rows over the last 30 days. The walkthrough pairs Home Assistant’s Storage report with 90 days of daily writes and a 30-day ranking by entity.
