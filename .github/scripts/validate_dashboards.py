@@ -8,6 +8,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -92,6 +93,9 @@ for resolver_key, resolvers in list(HomeAssistantLoader.yaml_implicit_resolvers.
     HomeAssistantLoader.yaml_implicit_resolvers[resolver_key] = [
         resolver for resolver in resolvers if resolver[0] != "tag:yaml.org,2002:bool"
     ]
+HomeAssistantLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF")
+)
 
 
 def _construct_tagged(
@@ -133,6 +137,70 @@ def _yaml_files(path: Path) -> list[Path]:
         for child in path.iterdir()
         if child.is_file() and child.suffix.lower() in {".yaml", ".yml"}
     )
+
+
+def iter_mappings(value: Any) -> Iterable[dict]:
+    if isinstance(value, dict):
+        yield value
+        for item in value.values():
+            yield from iter_mappings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from iter_mappings(item)
+    elif isinstance(value, TaggedValue):
+        yield from iter_mappings(value.value)
+
+
+def recorder_filters(config: dict, key: str) -> dict[str, set[str]]:
+    if not isinstance(config, dict):
+        raise ValidationError("Recorder configuration must resolve to a mapping")
+    section = config.get(key) or {}
+    if not isinstance(section, dict):
+        raise ValidationError(f"Recorder {key} must resolve to a mapping")
+    filters = {}
+    for field in ("entities", "domains", "entity_globs"):
+        values = section.get(field, [])
+        if isinstance(values, str):
+            values = values.split(",") if field == "entities" else [values]
+        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+            raise ValidationError(f"cannot evaluate Recorder {key}.{field} in dashboard validation")
+        filters[field] = {v.strip().lower() if field == "entities" else v for v in values}
+    return filters
+
+
+def recorder_includes(entity: str, include: dict, exclude: dict) -> bool:
+    # Follow Home Assistant helpers/entityfilter.py. An exact include overrides
+    # all exclusions; a domain/glob include makes unmatched entities opt-in.
+    if entity in include["entities"]:
+        return True
+    if entity in exclude["entities"]:
+        return False
+    if any(fnmatchcase(entity, pattern) for pattern in include["entity_globs"]):
+        return True
+    if any(fnmatchcase(entity, pattern) for pattern in exclude["entity_globs"]):
+        return False
+    domain = entity.partition(".")[0]
+    if include["domains"] or include["entity_globs"]:
+        return domain in include["domains"]
+    if exclude["domains"] or exclude["entity_globs"]:
+        return domain not in exclude["domains"]
+    return not include["entities"]
+
+
+def mini_graph_series(view: dict) -> Iterable[tuple[str, str]]:
+    for card in iter_mappings(view):
+        if card.get("type") != "custom:mini-graph-card":
+            continue
+        if (card.get("show") or {}).get("graph") is False:
+            continue
+        for series in card.get("entities", []):
+            entity = series
+            if isinstance(series, dict):
+                if series.get("show_graph") is False or series.get("fixed_value") is True:
+                    continue
+                entity = series.get("entity")
+            if isinstance(entity, str) and ENTITY_ID_RE.fullmatch(entity):
+                yield str(card.get("name") or "mini-graph-card"), entity
 
 
 class DashboardRepositoryValidator:
@@ -321,6 +389,10 @@ class DashboardRepositoryValidator:
         if not isinstance(dashboards, dict) or not dashboards:
             raise ValidationError("lovelace.dashboards must be a non-empty mapping")
 
+        recorder = self.resolve_value(configuration.get("recorder"), configuration_path) or {}
+        include = recorder_filters(recorder, "include")
+        exclude = recorder_filters(recorder, "exclude")
+        missing_history = []
         routes: list[str] = []
         for slug, entry in dashboards.items():
             if not isinstance(slug, str) or (
@@ -340,7 +412,16 @@ class DashboardRepositoryValidator:
             base_route = "/lovelace" if slug == "lovelace" else f"/{slug}"
             routes.append(base_route)
             routes.extend(f"{base_route}/{path}" for path in view_paths)
+            for path, view in zip(view_paths, document["views"]):
+                for name, entity in mini_graph_series(view):
+                    if not recorder_includes(entity, include, exclude):
+                        missing_history.append(f"{base_route}/{path} | {name} | {entity}")
 
+        if missing_history:
+            raise ValidationError(
+                "mini-graph series require history excluded by Recorder:\n  "
+                + "\n  ".join(sorted(set(missing_history)))
+            )
         return len(dashboards), routes
 
     def validate_no_orphans(self) -> None:
@@ -364,8 +445,8 @@ class DashboardRepositoryValidator:
                 for item in value:
                     add_candidate(item)
 
-        def walk(value: Any) -> None:
-            if isinstance(value, dict):
+        for document in self.dashboard_documents:
+            for value in iter_mappings(document):
                 for key, item in value.items():
                     if key in ENTITY_KEYS:
                         add_candidate(item)
@@ -375,15 +456,6 @@ class DashboardRepositoryValidator:
                                 add_candidate(entity_item)
                             elif isinstance(entity_item, dict):
                                 add_candidate(entity_item.get("entity"))
-                    walk(item)
-            elif isinstance(value, list):
-                for item in value:
-                    walk(item)
-            elif isinstance(value, TaggedValue):
-                walk(value.value)
-
-        for document in self.dashboard_documents:
-            walk(document)
         return found
 
 

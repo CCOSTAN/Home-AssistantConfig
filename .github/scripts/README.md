@@ -16,6 +16,12 @@ verify the exact entity against Home Assistant before adding its ID to that sort
 list. Keep only IDs already referenced by public dashboards; never export registry
 metadata. Unused entries fail validation.
 
+For each visible `custom:mini-graph-card` series with a literal entity ID, the
+validator checks the Recorder filters loaded from `configuration.yaml`. A
+failure names the view, card, and entity. If the history is needed, retain that
+entity. If the reading is live-only, use a current-state card. Hidden graphs,
+hidden series, and fixed-value reference lines do not need recorded samples.
+
 Private runtime storage provides an additional check of allowlisted entities when
 available. It cannot make an otherwise undocumented reference pass locally, so a
 clean checkout and a live checkout enforce the same public reference requirement.
