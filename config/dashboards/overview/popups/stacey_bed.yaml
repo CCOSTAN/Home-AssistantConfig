@@ -1,0 +1,105 @@
+######################################################################
+# @CCOSTAN - Follow Me on X
+# For more info visit https://www.vcloudinfo.com/click-here
+# Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
+# -------------------------------------------------------------------
+# Overview Popup - Stacey's bed controls
+#  Native SleepIQ controls for the right head and the shared foot.
+# -------------------------------------------------------------------
+# Notes: The split-head foundation exposes one foot actuator for the bed.
+######################################################################
+
+type: custom:bubble-card
+card_type: pop-up
+hash: '#health-stacey-bed'
+name: Stacey Bed Controls
+icon: mdi:bed
+entity: binary_sensor.sleepnumber_carlo_stacey_is_in_bed
+button_type: name
+show_header: true
+width_desktop: 480px
+tap_action:
+  action: none
+cards:
+- type: tile
+  name: Firmness
+  entity: number.sleepnumber_carlo_stacey_firmness
+  icon: mdi:bed
+  tap_action:
+    action: none
+  icon_tap_action:
+    action: none
+  card_mod: &large_bed_tile
+    style: !include /config/dashboards/infrastructure/card_mod/health_bed_tile.yaml
+  features:
+  - type: numeric-input
+    style: slider
+- type: tile
+  name: Head position
+  entity: number.sleepnumber_carlo_right_head_position_2
+  icon: mdi:angle-acute
+  tap_action:
+    action: none
+  icon_tap_action:
+    action: none
+  card_mod: *large_bed_tile
+  features:
+  - type: numeric-input
+    style: slider
+- type: tile
+  name: Shared foot position
+  entity: number.sleepnumber_carlo_right_foot_position_2
+  icon: mdi:angle-obtuse
+  tap_action:
+    action: none
+  icon_tap_action:
+    action: none
+  card_mod: *large_bed_tile
+  features:
+  - type: numeric-input
+    style: slider
+- type: custom:button-card
+  template: bearstone_mobile_header
+  name: Foundation preset
+  icon: mdi:bed-king-outline
+- type: grid
+  columns: 2
+  square: false
+  cards:
+  - type: custom:button-card
+    template: bearstone_health_bed_preset
+    entity: &foundation_preset select.sleepnumber_carlo_foundation_preset_right
+    name: Flat
+    variables:
+      preset: Flat
+  - type: custom:button-card
+    template: bearstone_health_bed_preset
+    entity: *foundation_preset
+    name: Favorite
+    variables:
+      preset: Favorite
+  - type: custom:button-card
+    template: bearstone_health_bed_preset
+    entity: *foundation_preset
+    name: Read
+    variables:
+      preset: Read
+  - type: custom:button-card
+    template: bearstone_health_bed_preset
+    entity: *foundation_preset
+    name: Watch TV
+    variables:
+      preset: Watch TV
+  - type: custom:button-card
+    template: bearstone_health_bed_preset
+    entity: *foundation_preset
+    name: Zero G
+    variables:
+      preset: Zero G
+  - type: custom:button-card
+    template: bearstone_health_bed_preset
+    entity: *foundation_preset
+    name: Snore
+    variables:
+      preset: Snore
+- !include /config/dashboards/overview/partials/health_bed_snore_controls.yaml

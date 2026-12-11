@@ -1,0 +1,26 @@
+######################################################################
+# @CCOSTAN - Follow Me on X
+# For more info visit https://www.vcloudinfo.com/click-here
+# Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
+# -------------------------------------------------------------------
+# Overview Popup - Stacey's sleep history
+#  Seven-night timeline and usual weekday and weekend schedule.
+######################################################################
+
+type: custom:bubble-card
+card_type: pop-up
+hash: '#health-stacey-sleep'
+name: Stacey Sleep
+icon: mdi:bed-clock
+entity: sensor.bearclaw_status_telemetry
+button_type: name
+show_header: true
+width_desktop: 680px
+tap_action:
+  action: none
+cards:
+- type: custom:button-card
+  template: bearstone_health_sleep_timeline
+  name: Last 7 Nights
+  variables:
+    person: stacey

@@ -4,10 +4,11 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # SleepIQ - Bed presence and Sleep Number metrics
-#  SleepIQ sensors, helpers, and bed-related automations.
+#  Set up SleepIQ in Settings > Devices & services. This package uses its sensors.
 # -------------------------------------------------------------------
 # Related Issue: 1568, 1584
 # - Blog: https://www.vcloudinfo.com/2026/03/sleep-number-health-dashboard-home-assistant.html
+# Notes: This split-head foundation maps Carlo to left, Stacey to right, and foot position to both.
 # Notes: "Carlo Snore Mode" (input_boolean) can be voice-controlled via Alexa.
 #        Preset option strings may differ per bed; adjust "Snore"/"Flat"
 #        below if needed to match your select entity's options.
@@ -30,12 +31,6 @@ homeassistant:
   #     friendly_name: 'Carlo Slept last night'
   #   sensor.Stacey_sleep_hours:
   #     friendly_name: 'Stacey Slept last night'
-
-#-------------------------------------------
-sleepiq:
-  username: !secret sleepiq_username
-  password: !secret sleepiq_password
-#-------------------------------------------
 
 sql:
   - name: Sleep Score 14 Day Averages
@@ -100,6 +95,9 @@ input_boolean:
   carlo_snore:
     name: Carlo Snore Mode
     icon: mdi:bed
+  stacey_snore:
+    name: Stacey Snore Mode
+    icon: mdi:bed
 
 group:
   bed:
@@ -126,52 +124,60 @@ automation:
         target:
           entity_id: button.carlo_homepc_carlo_homepc_monitorsleep
 
-  - alias: "SLEEPIQ - Carlo Snore On (Foundation Right)"
+  - alias: "SLEEPIQ - Snore On By Side"
     id: 7bc879bb-9cc9-4b30-8eea-4b15a9fb7b25
-    mode: single
+    mode: queued
     trigger:
       - platform: state
-        entity_id: input_boolean.carlo_snore
+        entity_id:
+          - input_boolean.carlo_snore
+          - input_boolean.stacey_snore
         from: "off"
         to: "on"
     action:
       - service: select.select_option
         continue_on_error: true
         target:
-          entity_id: select.sleepnumber_carlo_foundation_preset_right
+          entity_id: >-
+            {{ 'select.sleepnumber_carlo_foundation_preset_left' if trigger.entity_id == 'input_boolean.carlo_snore'
+               else 'select.sleepnumber_carlo_foundation_preset_right' }}
         data:
           option: "Snore"
 
-  - alias: "SLEEPIQ - Carlo Snore Off (Foundation Right Flat)"
+  - alias: "SLEEPIQ - Snore Off By Side"
     id: 2f80d533-73f1-4079-9e91-4375cfabf8dc
-    mode: single
+    mode: queued
     trigger:
       - platform: state
-        entity_id: input_boolean.carlo_snore
+        entity_id:
+          - input_boolean.carlo_snore
+          - input_boolean.stacey_snore
         from: "on"
         to: "off"
     action:
       - service: select.select_option
         continue_on_error: true
         target:
-          entity_id: select.sleepnumber_carlo_foundation_preset_right
+          entity_id: >-
+            {{ 'select.sleepnumber_carlo_foundation_preset_left' if trigger.entity_id == 'input_boolean.carlo_snore'
+               else 'select.sleepnumber_carlo_foundation_preset_right' }}
         data:
           option: "Flat"
 
-  - alias: "SLEEPIQ - Auto Disable Carlo Snore When Out Of Bed 20m"
+  - alias: "SLEEPIQ - Auto Disable Snore When Sleeper Out Of Bed 20m"
     id: 962c51d9-3ca7-4ebb-a516-5fc650b4b1a8
-    mode: single
+    mode: queued
     trigger:
       - platform: state
-        entity_id: binary_sensor.sleepnumber_carlo_carlo_is_in_bed
+        entity_id:
+          - binary_sensor.sleepnumber_carlo_carlo_is_in_bed
+          - binary_sensor.sleepnumber_carlo_stacey_is_in_bed
         from: "on"
         to: "off"
         for: "00:20:00"
-    condition:
-      - condition: state
-        entity_id: input_boolean.carlo_snore
-        state: "on"
     action:
       - service: input_boolean.turn_off
         target:
-          entity_id: input_boolean.carlo_snore
+          entity_id: >-
+            {{ 'input_boolean.carlo_snore' if trigger.entity_id == 'binary_sensor.sleepnumber_carlo_carlo_is_in_bed'
+               else 'input_boolean.stacey_snore' }}

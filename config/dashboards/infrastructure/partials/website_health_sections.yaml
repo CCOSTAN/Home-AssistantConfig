@@ -4,6 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Infrastructure Partial - Website health
+# Related Issue: 2112
 #  Current UptimeRobot availability, domain registration, and actionable exceptions.
 # -------------------------------------------------------------------
 # Notes: The installed UptimeRobot integration exposes current monitor state, not Kuma-style rollups.
@@ -67,9 +68,11 @@
         icon: mdi:cloud-check-outline
         state_display: >
           [[[
+            const { monitored_entities, maintenance_entities, unavailable_entities } = entity?.attributes ?? {};
             const down = Number(entity?.state);
-            if (!Number.isFinite(down)) return 'NO DATA';
-            return `${3 - down}/3 CURRENT MONITORS UP`;
+            if (!Number.isFinite(down) || !monitored_entities || !maintenance_entities || !unavailable_entities) return 'NO DATA';
+            const active = monitored_entities.length - maintenance_entities.length;
+            return `${active - down - unavailable_entities.length}/${active} ACTIVE MONITORS UP`;
           ]]]
 
     - type: custom:vertical-stack-in-card
@@ -127,8 +130,12 @@
       state_display: >
         [[[
           const count = Number(entity?.state);
-          if (!Number.isFinite(count)) return 'NO DATA';
-          return count === 0 ? 'ALL MONITORS UP' : `${count} MONITORS DOWN`;
+          const unavailable = entity?.attributes?.unavailable_entities;
+          if (!Number.isFinite(count) || !Array.isArray(unavailable)) return 'NO DATA';
+          const exceptions = [];
+          if (count) exceptions.push(`${count} DOWN`);
+          if (unavailable.length) exceptions.push(`${unavailable.length} WITHOUT STATUS`);
+          return exceptions.join(' | ') || 'ALL ACTIVE MONITORS UP';
         ]]]
 
     - type: custom:button-card
