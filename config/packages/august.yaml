@@ -4,34 +4,157 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # August Package - August Smart Lock - https://amzn.to/2SKGVDk.
-#  Centralizes the August package configuration and helpers.
+# Related Issue: 2135, 2136
+#  Use Yale Bluetooth on grid loss or confirmed WAN outage, otherwise August.
 # -------------------------------------------------------------------
 # Notes: August Smart Lock support for my Front Door - [August Smart Lock](https://amzn.to/2SKGVDk) with Home Assistant
 ######################################################################
-# Moved Authentication to UI Integrations
-# Added to the LOCK group
-# Added a check lock routine to the Briefing.yaml - Will check locks whenever there is a speech event.
-# Door will autoLock in 20 minutes.  this is set up in the August App.
-
-######################################################################
-##  Door Lock Status Announcements - Only during normal hours.
-######################################################################
+# August owns pairing, battery alerts and the app's 20-minute auto-lock.
+# The same native control drives the dashboard and the existing automations.
+# Only command actions call the motor. Each chooses a single physical target.
+template:
+  - lock:
+      - name: Front Door Control
+        unique_id: front_door_control
+        optimistic: false
+        availability: >-
+          {% from 'front_door.jinja' import front_door_source %}
+          {{ has_value(front_door_source()) }}
+        state: >-
+          {% from 'front_door.jinja' import front_door_source %}
+          {{ states(front_door_source()) }}
+        attributes:
+          source_entity: &front_door_source >-
+            {% from 'front_door.jinja' import front_door_source %}
+            {{ front_door_source() }}
+          connection: >-
+            {% from 'front_door.jinja' import front_door_source %}
+            {{ 'Bluetooth' if front_door_source() == 'lock.front_door_2' else 'August' }}
+        lock:
+          # Check the wired contact at dispatch. Never queue a lock for later.
+          - if:
+              - condition: state
+                entity_id: binary_sensor.mcu1_gpio5
+                state: "off"
+            then:
+              - action: lock.lock
+                target:
+                  entity_id: *front_door_source
+            else:
+              - action: script.send_to_logbook
+                data:
+                  topic: "FRONT DOOR"
+                  message: >-
+                    Lock request skipped. The wired contact
+                    {{ 'reports an open door' if is_state('binary_sensor.mcu1_gpio5', 'on')
+                       else 'cannot confirm the door is closed' }}.
+        unlock:
+          - action: lock.unlock
+            target:
+              entity_id: *front_door_source
 
 automation:
+  - alias: Front Door - Auto-lock after ten minutes
+    id: front_door_auto_lock_after_ten_minutes
+    mode: single
+    # Whichever finishes last decides when the lock is due. Opening the door
+    # resets only the closure check. A new unlock starts a fresh ten minutes.
+    triggers:
+      - trigger: state
+        entity_id: lock.front_door_control
+        to: "unlocked"
+        for: &unlock_interval "00:10:00"
+      - trigger: state
+        entity_id: binary_sensor.mcu1_gpio5
+        to: "off"
+        for: &closed_interval "00:00:05"
+    conditions:
+      - condition: state
+        entity_id: lock.front_door_control
+        state: "unlocked"
+        for: *unlock_interval
+      - condition: state
+        entity_id: binary_sensor.mcu1_gpio5
+        state: "off"
+        for: *closed_interval
+      # Do not repeat a command if the lock is slow to acknowledge it.
+      - condition: template
+        value_template: >-
+          {{ this.attributes.get('last_triggered') is none
+             or this.attributes.last_triggered < states.lock.front_door_control.last_changed }}
+    actions:
+      - action: lock.lock
+        target:
+          entity_id: lock.front_door_control
+
+  - alias: Front Door - Refresh Bluetooth on outage
+    id: front_door_refresh_bluetooth_on_outage
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: lock.front_door_control
+        attribute: source_entity
+        from: lock.front_door
+        to: lock.front_door_2
+    actions:
+      - action: homeassistant.update_entity
+        target:
+          entity_id: lock.front_door_2
+
+  - alias: Front Door - Check August on recovery
+    id: front_door_check_august_on_recovery
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: lock.front_door_control
+        attribute: source_entity
+        from: lock.front_door_2
+        to: lock.front_door
+        for: "00:00:10"
+    conditions:
+      - condition: state
+        entity_id: sensor.infra_wan_reachability
+        state: online
+      - condition: template
+        value_template: >-
+          {{ state_attr('lock.front_door_control', 'source_entity') == 'lock.front_door'
+             and states('lock.front_door') in ['locked', 'unlocked']
+             and states('lock.front_door_2') in ['locked', 'unlocked']
+             and states('lock.front_door') != states('lock.front_door_2')
+             and has_value('button.front_door_wake')
+             and as_timestamp(now()) - as_timestamp(states('button.front_door_wake'), 0) > 1560 }}
+    actions:
+      # Status only. Honor the August client's 26-minute wake limit.
+      - action: button.press
+        target:
+          entity_id: button.front_door_wake
+
   - alias: 'Door Locked Announcement'
     id: a4294b3b-51f3-4e32-8e71-b9ef865add3b
-    trigger:
-      - platform: state
-        entity_id:
-          - lock.front_door
+    # Listen to real bolt transitions. A source switch alone must never speak.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: lock.front_door
         from: 'unlocked'
         to: 'locked'
         for: '00:00:30'
-
-    action:
+      - trigger: state
+        entity_id: lock.front_door_2
+        from: ['unlocked', 'locking']
+        to: 'locked'
+        for: '00:00:30'
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.entity_id == state_attr('lock.front_door_control', 'source_entity')
+             and is_state('lock.front_door_control', 'locked')
+             and (this.attributes.get('last_triggered') is none
+                  or as_timestamp(now()) - as_timestamp(this.attributes.last_triggered) >= 30) }}
+    actions:
       - service: script.speech_engine
         data:
-          DoorLocked: "The {{ trigger.to_state.name }} is now {{ trigger.to_state.state }}."
+          value1: "The front door is now locked."
 
   - alias: 'August Battery Monitor'
     id: 82d6d09b-fba1-4320-8048-067043b490fc

@@ -1,0 +1,9 @@
+{# Front door command and state source. Issue 2136.
+   Grid loss overrides WAN recovery. Keep the confirmed WAN signal available
+   while the shared mode is initializing. Never replay a command. #}
+{% macro front_door_source() -%}
+  {{ 'lock.front_door_2' if is_state('binary_sensor.powerwall_grid_status', 'off')
+     or is_state('binary_sensor.house_local_mode', 'on')
+     or (not has_value('binary_sensor.house_local_mode')
+         and is_state('binary_sensor.infra_wan_outage', 'on')) else 'lock.front_door' }}
+{%- endmacro %}

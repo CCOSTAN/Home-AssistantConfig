@@ -1,0 +1,52 @@
+######################################################################
+# @CCOSTAN - Follow Me on X
+# For more info visit https://www.vcloudinfo.com/click-here
+# Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
+# -------------------------------------------------------------------
+# Front Door Foyer Lighting - fade the indoor foyer after the door closes
+# Related Issue: 2135
+# -------------------------------------------------------------------
+# Matter uses immediate Off. Dim with a level transition before switching off.
+######################################################################
+front_door_foyer_lighting:
+  alias: Front Door Foyer Lighting
+  mode: restart
+  variables:
+    fade_seconds: 300
+  sequence:
+    - action: light.turn_on
+      target:
+        entity_id: light.foyer
+      data:
+        brightness_pct: 50
+        transition: 1
+
+    - wait_template: "{{ is_state('light.foyer', 'on') }}"
+      timeout: "00:00:10"
+      continue_on_timeout: false
+    - wait_template: "{{ is_state('binary_sensor.mcu1_gpio5', 'off') }}"
+    - condition: state
+      entity_id: light.foyer
+      state: "on"
+
+    - action: light.turn_on
+      target:
+        entity_id: light.foyer
+      data:
+        brightness: 1
+        transition: "{{ fade_seconds }}"
+    - delay:
+        seconds: "{{ fade_seconds }}"
+    # Let a new opening restart the script. If contact data is briefly lost
+    # at the end, finish only after it reports closed again.
+    - if:
+        - condition: template
+          value_template: "{{ not is_state('binary_sensor.mcu1_gpio5', 'off') }}"
+      then:
+        - wait_for_trigger:
+            - trigger: state
+              entity_id: binary_sensor.mcu1_gpio5
+              to: "off"
+    - action: light.turn_off
+      target:
+        entity_id: light.foyer

@@ -83,9 +83,12 @@ it. This is a conservative presence grace period, not identity recognition:
 very late location updates can still count a returning resident, and a real
 visitor just before a return can be excluded.
 
-The existing [Home Stats arrival briefing](../config/automation/Speech/home_stats.yaml)
-includes a positive count after the first household return. Manual briefings
-do not repeat it. The count remains available until the next departure.
+The [Home Stats arrival briefing](../config/automation/Speech/home_stats.yaml)
+includes a positive count once for the first household return. People arriving
+together share one briefing after the front or interior garage door closes.
+If entry remains unconfirmed after five minutes, the count can still appear
+in a reminder without a greeting. Later arrivals and manual briefings do not
+repeat it. The count remains available until the next departure.
 Zero does not produce a claim that nobody visited; camera or HA downtime can
 leave gaps. Visits before installation are not backfilled.
 
