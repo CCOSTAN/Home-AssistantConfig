@@ -8,7 +8,7 @@
 # Video: https://youtu.be/F-PpsKkzcrM
 # Blog: https://www.vcloudinfo.com/2026/08/home-assistant-internet-speed-monitoring-ookla.html
 # -------------------------------------------------------------------
-# Notes: All four ICMP/HTTPS probes must fail for 2 minutes before WAN is down.
+# Notes: Four failed probes plus a fresh BGW disconnect confirm after 1 second. Otherwise wait 2 minutes.
 # Notes: Ookla capacity is advisory; continuous latency/loss determine degraded and critical quality.
 ######################################################################
 
@@ -269,7 +269,7 @@
             const loss = numeric('sensor.infra_wan_packet_loss');
             const reachability = String(states['sensor.infra_wan_reachability']?.state ?? '').toLowerCase();
             const reasons = [];
-            if (reachability === 'offline') reasons.push('OUTAGE');
+            if (reachability === 'offline') reasons.push('0/4 REACHABLE');
             else if (reachability === 'partial') reasons.push('PARTIAL REACHABILITY');
             else if (!['online'].includes(reachability)) reasons.push('REACHABILITY NO DATA');
             if ([latency, loss].some((value) => value === null || !Number.isFinite(value))) reasons.push('QUALITY NO DATA');
@@ -287,7 +287,15 @@
         name: Corroborated Outage
         icon: mdi:lan-disconnect
         state_display: >
-          [[[ return '0/4 PROBES · 2 MINUTES'; ]]]
+          [[[
+            if (entity?.state === 'on') {
+              const cause = states['sensor.infra_wan_outage_evidence']?.state;
+              if (cause === 'online' || cause === 'partial') return 'CHECKING RECOVERY';
+              if (cause === 'broadband') return 'BROADBAND DOWN';
+              return cause === 'likely upstream' ? 'LIKELY UPSTREAM' : 'UNDETERMINED';
+            }
+            return entity?.state === 'off' ? '0/4 · BGW DOWN OR 2 MIN' : 'NO DATA';
+          ]]]
 
       - type: custom:button-card
         template: bearstone_infra_list_row

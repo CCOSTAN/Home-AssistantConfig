@@ -4,7 +4,8 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Overview Popup - Carlo's bed controls
-#  Native SleepIQ controls for the left head and the shared foot.
+# Related Issue: 2137
+#  The left side follows house local mode. The shared foot requires SleepIQ.
 # -------------------------------------------------------------------
 # Notes: The split-head foundation exposes one foot actuator for the bed.
 ######################################################################
@@ -23,7 +24,7 @@ tap_action:
 cards:
 - type: tile
   name: Firmness
-  entity: number.sleepnumber_carlo_carlo_firmness
+  entity: number.bed_left_firmness
   icon: mdi:bed
   tap_action:
     action: none
@@ -36,7 +37,7 @@ cards:
     style: slider
 - type: tile
   name: Head position
-  entity: number.sleepnumber_carlo_left_head_position_2
+  entity: number.bed_left_head_position
   icon: mdi:angle-acute
   tap_action:
     action: none
@@ -47,8 +48,8 @@ cards:
   - type: numeric-input
     style: slider
 - type: tile
-  name: Shared foot position
-  entity: number.sleepnumber_carlo_right_foot_position_2
+  name: Shared foot
+  entity: number.bed_shared_foot_position
   icon: mdi:angle-obtuse
   tap_action:
     action: none
@@ -68,7 +69,7 @@ cards:
   cards:
   - type: custom:button-card
     template: bearstone_health_bed_preset
-    entity: &foundation_preset select.sleepnumber_carlo_foundation_preset_left
+    entity: &foundation_preset select.bed_left_preset
     name: Flat
     variables:
       preset: Flat

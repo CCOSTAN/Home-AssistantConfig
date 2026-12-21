@@ -102,7 +102,7 @@
         if (!matches(rackDisplay)) return null;
         var remaining = [];
         [
-            ['Eaton 550', 'sensor.office_ups_eaton_550'],
+            ['Amazon Basics 800', 'sensor.office_ups_eaton_550'],
             ['CyberPower', 'sensor.office_ups_cyberpower'],
             ['Garage', 'sensor.garage_ups']
         ].forEach(function (ups) {

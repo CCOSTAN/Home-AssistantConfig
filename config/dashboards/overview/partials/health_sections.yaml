@@ -4,12 +4,14 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Overview Partial - Health
-# Related Issue: 2033
+# Related Issue: 2033, 2137
 #  Current SleepIQ state, Joanna achievements and steps, paired nightly trends, and native bed controls.
 # -------------------------------------------------------------------
+# Sleep window video: https://youtu.be/GRtp3yM3CdU
+# Phone and lights guide: https://www.vcloudinfo.com/2026/12/track-sleep-home-assistant-phone-lights.html
 # Notes: Daily maximum vital statistics suppress SleepIQ's between-session zero states.
 # Notes: Sleep Score leads, followed by the charging-based estimate with recorded time in bed as the fallback.
-# Notes: SleepIQ controls use the integration entities; Joanna supplies export freshness.
+# Notes: Bed controls follow house local mode. SleepIQ supplies occupancy and Joanna supplies export freshness.
 # Notes: The ribbon prioritizes occupancy, firmness, and current session duration.
 # Notes: Step cards use each person's authoritative daily source with completed-day 7d averages and prior 28d/90d baselines.
 # Notes: The Apple Health export banner appears at seven days and escalates at fourteen.
@@ -77,12 +79,12 @@
         icon: mdi:bed
         state_display: >
           [[[
-            return entity?.state === 'on' ? 'IN BED' : 'OUT OF BED';
+            return entity?.state === 'on' ? 'IN BED' : entity?.state === 'off' ? 'OUT OF BED' : 'NO DATA';
           ]]]
 
       - type: custom:button-card
         template: bearstone_health_bed_controls
-        entity: number.sleepnumber_carlo_carlo_firmness
+        entity: number.bed_left_firmness
         variables:
           person: carlo
         name: Carlo Firmness
@@ -138,12 +140,12 @@
         icon: mdi:bed-double-outline
         state_display: >
           [[[
-            return entity?.state === 'on' ? 'IN BED' : 'OUT OF BED';
+            return entity?.state === 'on' ? 'IN BED' : entity?.state === 'off' ? 'OUT OF BED' : 'NO DATA';
           ]]]
 
       - type: custom:button-card
         template: bearstone_health_bed_controls
-        entity: number.sleepnumber_carlo_stacey_firmness
+        entity: number.bed_right_firmness
         variables:
           person: stacey
         name: Stacey Firmness

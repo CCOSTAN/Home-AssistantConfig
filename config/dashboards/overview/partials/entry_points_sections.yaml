@@ -4,11 +4,13 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Overview Partial - Windows and doors
+# Related Issue: 2136
+# Related Issue: 2140
 # Related Issue: 1843
 #  Named contacts with open windows, doors, and sliders first.
 # -------------------------------------------------------------------
 # Notes: Contact tiles follow group.entry_points and open more-info history.
-# Notes: MQTT health is global; per-NodeMCU freshness is not currently exposed.
+# Notes: Tap for Wi-Fi history. An administrator can hold and confirm a single ESPHome restart.
 ######################################################################
 
 # -------------------------------------------------------------------
@@ -94,21 +96,14 @@
 
     - type: custom:layout-card
       layout_type: custom:grid-layout
-      layout: *perimeter_grid
+      layout:
+        grid-gap: 10px
+        margin: 0
+        grid-template-columns: repeat(2, minmax(0, 1fr))
       cards:
       - type: custom:button-card
         template: bearstone_infra_status_kpi
-        entity: binary_sensor.mqtt_broker_problem
-        name: MQTT Broker
-        icon: mdi:message-check-outline
-        variables:
-          ok_state: 'off'
-          healthy_text: CONNECTED
-          alert_text: PROBLEM
-
-      - type: custom:button-card
-        template: bearstone_infra_status_kpi
-        entity: lock.front_door
+        entity: lock.front_door_control
         name: Front Lock
         icon: mdi:door-closed-lock
         variables:
@@ -125,3 +120,118 @@
           ok_state: closed
           healthy_text: CLOSED
           alert_text: OPEN
+
+    - type: custom:button-card
+      template: bearstone_infra_panel_header
+      name: Alarm Controllers
+
+    - type: custom:layout-card
+      layout_type: custom:grid-layout
+      layout:
+        grid-template-columns: repeat(3, minmax(0, 1fr))
+        grid-template-areas: '"mcu1 mcu2 mcu3"'
+        grid-gap: 10px
+        margin: 0
+        mediaquery:
+          "(max-width: 700px)":
+            grid-template-columns: repeat(2, minmax(0, 1fr))
+            grid-template-areas: '"mcu1 mcu2" "mcu3 mcu3"'
+      cards:
+      - type: custom:button-card
+        template: bearstone_infra_status_kpi
+        entity: sensor.alarm_mcu_1_wifi_signal
+        name: Alarm MCU 1
+        view_layout:
+          grid-area: mcu1
+        icon: mdi:chip
+        triggers_update:
+          - sensor.alarm_controller_health
+          - sensor.alarm_mcu_1_uptime
+          - button.alarm_mcu_1_restart
+        variables:
+          node: '1'
+          button_entity: button.alarm_mcu_1_restart
+          show_detail: true
+          status_severity: &controller_severity >
+            [[[
+              if (!Number.isFinite(Number(entity?.state))) return 'critical';
+              const data = states['sensor.alarm_controller_health']?.attributes?.nodes?.[variables.node];
+              if (!data) return 'unknown';
+              if (data.offline || data.lost) return 'critical';
+              return data.weak || data.restarts?.length >= 3 ? 'warning' : 'healthy';
+            ]]]
+        state_display: &controller_state >
+          [[[
+            if (!Number.isFinite(Number(entity?.state))) return 'OFFLINE';
+            const info = states['sensor.alarm_controller_health']?.attributes?.nodes?.[variables.node];
+            const status = !info ? 'CHECK' : info.lost ? 'OFFLINE' : info.offline ? 'RECOVERING' :
+              info.restarts?.length >= 3 ? 'RESTARTS' : info.weak ? 'WEAK' : 'ONLINE';
+            return status + ' · ' + Math.round(Number(entity.state)) + ' dBm';
+          ]]]
+        show_label: true
+        label: &controller_label >
+          [[[
+            if (!Number.isFinite(Number(entity?.state))) return 'Check power and Wi-Fi';
+            const boot = states['sensor.alarm_mcu_' + variables.node + '_uptime']?.state;
+            const mins = Math.max(0, Math.floor((Date.now() - Date.parse(boot)) / 60000));
+            const age = mins >= 1440 ? Math.floor(mins / 1440) + 'd' :
+              mins >= 60 ? Math.floor(mins / 60) + 'h' : mins + 'm';
+            const up = Number.isFinite(mins) ? 'Up ' + age : 'Starting';
+            return user.is_admin && states[variables.button_entity] &&
+              states[variables.button_entity].state !== 'unavailable' ? up + ' · Hold to restart' : up;
+          ]]]
+        hold_action: &controller_hold
+          action: >
+            [[[
+              const target = states[variables.button_entity];
+              return user.is_admin && target && target.state !== 'unavailable' &&
+                Number.isFinite(Number(entity?.state)) ? 'call-service' : 'none';
+            ]]]
+          service: button.press
+          service_data:
+            entity_id: '[[[ return variables.button_entity; ]]]'
+          confirmation:
+            text: >
+              [[[ return 'Restart Alarm MCU ' + variables.node + '? Its contacts will briefly be unavailable.'; ]]]
+
+      - type: custom:button-card
+        template: bearstone_infra_status_kpi
+        icon: mdi:chip
+        entity: sensor.alarm_mcu_2_wifi_signal
+        name: Alarm MCU 2
+        view_layout:
+          grid-area: mcu2
+        triggers_update:
+          - sensor.alarm_controller_health
+          - sensor.alarm_mcu_2_uptime
+          - button.alarm_mcu_2_restart
+        variables:
+          show_detail: true
+          status_severity: *controller_severity
+          node: '2'
+          button_entity: button.alarm_mcu_2_restart
+        state_display: *controller_state
+        show_label: true
+        label: *controller_label
+        hold_action: *controller_hold
+
+      - type: custom:button-card
+        template: bearstone_infra_status_kpi
+        icon: mdi:chip
+        entity: sensor.alarm_mcu_3_wifi_signal
+        name: Alarm MCU 3
+        view_layout:
+          grid-area: mcu3
+        triggers_update:
+          - sensor.alarm_controller_health
+          - sensor.alarm_mcu_3_uptime
+          - button.alarm_mcu_3_restart
+        variables:
+          show_detail: true
+          status_severity: *controller_severity
+          node: '3'
+          button_entity: button.alarm_mcu_3_restart
+        state_display: *controller_state
+        show_label: true
+        label: *controller_label
+        hold_action: *controller_hold

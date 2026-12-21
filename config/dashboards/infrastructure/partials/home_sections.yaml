@@ -4,6 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Systems Partial - operations summary
+# Related Issue: 2140, 2144
 #  House-system health strip, active issues, and datacenter status.
 # -------------------------------------------------------------------
 # Related Issue: 1890, 1817, 1936, 1944
@@ -17,7 +18,7 @@
 # Notes: Water and Systems surface normalized Rheem faults; telemetry-only loss renders amber.
 # Notes: Back to Overview is the first control in the landing-view navigation strip.
 # Notes: The landing strip omits the redundant Systems tile and keeps twelve category tiles.
-# Notes: UPS health covers both Garage and Office NUT servers and drills into the shared UPS view.
+# Notes: Power combines the grid, Powerwall and equipment UPS units. Keep individual faults in Active Issues.
 # Notes: UPS alarms and telemetry loss roll up alongside utility outages; other submenu faults and Repairs gate Systems all-clear.
 # Notes: Systems color follows the shared highest severity, with warnings amber and any critical issue red.
 # Notes: Missing JuiceBox MQTT reports become a critical Systems issue after
@@ -44,6 +45,21 @@
       margin: 0
     cards:
     - !include /config/dashboards/infrastructure/partials/informational_notices.yaml
+    # Only Systems shows the upcoming expiry. Keep household dashboards quiet.
+    - type: markdown
+      grid_options:
+        columns: full
+      view_layout:
+        grid-column: 1 / -1
+      text_only: true
+      show_empty: false
+      entity_id: binary_sensor.infra_internal_certificate_problem
+      content: >-
+        {%- set notice = state_attr('binary_sensor.infra_internal_certificate_problem', 'notice') -%}
+        {%- if notice -%}
+          <ha-alert alert-type="info"><b>Internal HTTPS certificates expiring soon</b><br>{{ notice | e }}.
+          <a href="/dashboard-infrastructure/website-health">View certificates</a></ha-alert>
+        {%- endif -%}
     - type: custom:button-card
       template: bearstone_nav_back
       name: Back to Overview
@@ -175,6 +191,7 @@
         critical_text: DOWN
         warning_entity_ids:
         - binary_sensor.infra_wan_sustained_degradation
+        - binary_sensor.infra_internal_certificate_problem
         critical_entity_ids:
         - binary_sensor.infra_wan_critical
       tap_action:
@@ -183,32 +200,52 @@
 
     - type: custom:button-card
       template: bearstone_infra_status_kpi
-      entity: binary_sensor.infra_ups_problem
-      name: UPS Power
-      icon: mdi:battery-heart-variant
+      entity: sensor.alarm_controller_health
+      name: Alarm MCUs
+      icon: mdi:shield-home-outline
       variables:
-        ok_state: 'off'
-        healthy_text: UTILITY POWER
-        alert_text: CHECK
-      state_display: >
-        [[[ return entity?.state === 'off' ? 'UTILITY POWER'
-          : states['binary_sensor.infra_ups_on_battery']?.state === 'on' ? 'ON BATTERY' : 'CHECK'; ]]]
+        healthy_text: ONLINE
+        alert_text: CHECK MCUs
+        status_severity: >
+          [[[
+            const nodes = Object.values(entity?.attributes?.nodes || {});
+            if (entity?.state === 'critical' || nodes.some(node => node?.offline)) return 'critical';
+            if (entity?.state !== 'ok' || nodes.length !== 3 || nodes.some(node => !node || node.lost)) return 'warning';
+            return 'healthy';
+          ]]]
       tap_action:
         action: navigate
-        navigation_path: /dashboard-infrastructure/ups
+        navigation_path: /lovelace/windows
 
     - type: custom:button-card
       template: bearstone_infra_status_kpi
-      entity: binary_sensor.powerwall_status
-      name: Powerwall
+      entity: binary_sensor.infra_ups_problem
+      name: Power
       icon: mdi:home-battery-outline
+      triggers_update:
+      - binary_sensor.infra_ups_on_battery
+      - binary_sensor.powerwall_status
+      - binary_sensor.powerwall_grid_status
       variables:
-        ok_state: 'on'
-        healthy_text: ONLINE
-        alert_text: OFFLINE
+        power_status: >
+          [[[
+            const battery = states['binary_sensor.infra_ups_on_battery']?.state;
+            const wall = states['binary_sensor.powerwall_status']?.state;
+            const grid = states['binary_sensor.powerwall_grid_status']?.state;
+            if (grid === 'off' || battery === 'on') return 'ON BACKUP';
+            if (wall !== 'on' && entity?.state !== 'off') return 'CHECK BOTH';
+            if (wall !== 'on') return wall === 'off' ? 'PW OFFLINE' : 'NO PW DATA';
+            if (entity?.state !== 'off') return 'CHECK UPS';
+            if (grid !== 'on' || battery !== 'off') return 'NO DATA';
+            return 'UTILITY';
+          ]]]
+        status_severity: >
+          [[[ return variables.power_status === 'UTILITY' ? 'healthy' :
+            variables.power_status === 'NO DATA' ? 'unknown' : 'critical'; ]]]
+      state_display: '[[[ return variables.power_status; ]]]'
       tap_action:
         action: navigate
-        navigation_path: /energy/overview
+        navigation_path: /dashboard-infrastructure/ups
 
     - type: custom:button-card
       template: bearstone_infra_status_kpi
@@ -416,6 +453,23 @@
         tap_action:
           action: navigate
           navigation_path: /dashboard-infrastructure/network
+
+      - type: custom:button-card
+        template: bearstone_infra_alert_row
+        entity: sensor.alarm_controller_health
+        name: Alarm controllers
+        icon: mdi:shield-alert-outline
+        variables:
+          alert_kind: state_not
+          ok_state: ok
+          alert_severity: '[[[ return entity?.state === "warning" ? "warning" : "critical"; ]]]'
+          exception_detail: >
+            [[[ return entity?.attributes?.issues?.join(' · ') || 'Check controller telemetry'; ]]]
+        state_display: >
+          [[[ return entity?.state === 'critical' ? 'OFFLINE' : 'CHECK'; ]]]
+        tap_action:
+          action: navigate
+          navigation_path: /lovelace/windows
 
       - type: custom:button-card
         template: bearstone_infra_alert_row
@@ -695,6 +749,21 @@
 
       - type: custom:button-card
         template: bearstone_infra_alert_row
+        entity: binary_sensor.infra_internal_certificate_problem
+        name: Internal HTTPS certificates
+        icon: mdi:shield-alert-outline
+        variables:
+          alert_kind: state_not
+          ok_state: 'off'
+          exception_detail: >
+            [[[ return entity?.attributes?.detail || 'Check the certificate monitor'; ]]]
+        state_display: 'CHECK'
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-infrastructure/website-health
+
+      - type: custom:button-card
+        template: bearstone_infra_alert_row
         entity: binary_sensor.infra_website_degraded
         name: Website availability degraded
         icon: mdi:web-off
@@ -767,7 +836,7 @@
           ok_state: 'on'
         tap_action:
           action: navigate
-          navigation_path: /energy/overview
+          navigation_path: /dashboard-infrastructure/ups
 
       - type: custom:button-card
         template: bearstone_infra_alert_row
@@ -858,7 +927,7 @@
       - type: custom:button-card
         template: bearstone_infra_status_kpi
         entity: binary_sensor.office_switch_problem
-        name: Office Desk Switch
+        name: Office Core
         icon: mdi:lan
         variables:
           ok_state: 'off'
@@ -936,7 +1005,7 @@
       - type: custom:button-card
         template: bearstone_infra_list_row
         entity: sensor.infra_eaton_display_status
-        name: Office Eaton 3S 550
+        name: Office Amazon Basics 800
         icon: mdi:battery-heart-variant
         state_display: >
           [[[
@@ -953,7 +1022,7 @@
       - type: custom:button-card
         template: bearstone_infra_list_row
         entity: sensor.office_ups_cyberpower_status
-        name: Office CyberPower ST Series
+        name: Office CyberPower ST625U
         icon: mdi:battery-heart-variant
         state_display: >
           [[[

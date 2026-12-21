@@ -30,7 +30,7 @@
     body { background: var(--background); color: var(--text); }
     #default-view {
       display: grid;
-      grid-template-rows: 100px minmax(0, 1fr) 120px;
+      grid-template-rows: 112px minmax(0, 1fr) 124px;
       gap: 8px;
       width: 100%;
       height: 100%;
@@ -41,7 +41,7 @@
       flex-direction: column;
       justify-content: center;
       min-width: 0;
-      padding: 8px 24px;
+      padding: 5px 24px;
       overflow: hidden;
       border: 1px solid var(--border);
       border-radius: 16px;
@@ -49,10 +49,10 @@
     }
     .headline {
       overflow: hidden;
-      margin: 0 0 5px;
-      font-size: 34px;
+      margin: 0 0 3px;
+      font-size: 48px;
       font-weight: 700;
-      line-height: 1.08;
+      line-height: 1.03;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
@@ -68,11 +68,38 @@
       overflow: hidden;
       margin: 0;
       color: var(--muted);
-      font-size: 22px;
-      line-height: 1.18;
+      font-size: 28px;
+      line-height: 1.05;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
     }
+    #header-headline {
+      display: flex;
+      align-items: baseline;
+      line-height: 1;
+    }
+    #alarm-time { flex-shrink: 0; font-size: 64px; }
+    #alarm-label {
+      min-width: 0;
+      overflow: hidden;
+      margin-left: 18px;
+      color: var(--muted);
+      font-size: 29px;
+      text-overflow: ellipsis;
+    }
+    #header-detail {
+      display: block;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #alert-band.compact .headline { font-size: 36px; }
+    #alert-band.wrap .headline {
+      display: -webkit-box;
+      white-space: normal;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+    #alert-band.wrap .detail { -webkit-line-clamp: 1; }
     #cameras {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -119,7 +146,7 @@
     }
     #connection {
       position: fixed;
-      top: 116px;
+      top: 128px;
       right: 0;
       left: 0;
       display: none;
@@ -137,7 +164,7 @@
   <div id="connection">Connecting to Home Assistant…</div>
   <main id="default-view">
     <section class="band holiday-peek-slot">
-      <h1 class="headline" id="header-headline">Bedroom status</h1>
+      <h1 class="headline" id="header-headline"><span id="alarm-time">Next alarm</span><span id="alarm-label"></span></h1>
       <p class="detail" id="header-detail">Connecting to Home Assistant…</p>
     </section>
     <section id="cameras">
@@ -150,7 +177,7 @@
         <div class="camera-label">Driveway<span id="driveway-warning" class="camera-warning" role="status"></span></div>
       </div>
     </section>
-    <section class="band">
+    <section class="band" id="alert-band">
       <h2 class="headline" id="alert-headline">Household status</h2>
       <p class="detail" id="alert-detail">Loading alerts and reminders…</p>
     </section>
@@ -160,20 +187,31 @@
     <div id="event-label"><span id="event-name"></span><span id="event-image-warning" class="camera-warning" role="status"></span></div>
   </section>
 
-  <script src="/local/kiosk/ambient.js?v=1.3.2"></script>
+  <script src="/local/kiosk/ambient.js?v=1.3.3"></script>
   <script src="/local/kiosk/holiday-pass.js?v=2"></script>
   <script src="/local/haven/client.js?v=1.0.0"></script>
   <script>
     (function () {
       'use strict';
 
+      var alarmSources = [
+        {name: 'Carlo', alarm: 'sensor.carlo_bedroom_wake_alarm', spot: 'sensor.carlo_bedroom_next_alarm'},
+        {name: 'Stacey', alarm: 'sensor.stacey_bedroom_wake_alarm', spot: 'sensor.stacey_bedroom_next_alarm'}
+      ];
       var stateEntities = [
         'sensor.dashboard_holiday_animation',
         'sensor.kiosk_active_camera_view',
         'sensor.bedroom_kiosk_header',
         'sensor.kiosk_household_alert',
         'sensor.kiosk_recent_phone_notifications'
-      ];
+      ].concat(alarmSources.reduce(function (entities, source) {
+        return entities.concat(source.alarm, source.spot);
+      }, []));
+      var alarmRotationStarted = Date.now();
+      var alarmTime = document.getElementById('alarm-time');
+      var alarmLabel = document.getElementById('alarm-label');
+      var alertBand = document.getElementById('alert-band');
+      var alertHeadline = document.getElementById('alert-headline');
       var states = {};
       var imageUrls = {};
       var pendingImages = {};
@@ -258,7 +296,36 @@
         document.getElementById('connection').style.display = 'none';
       }
 
+      function renderAlarm(now) {
+        var elapsed = Math.max(0, now - alarmRotationStarted);
+        var source = alarmSources[Math.floor(elapsed / 8000) % alarmSources.length];
+        var alarm = states[source.alarm];
+        var spot = states[source.spot];
+        var upcoming = alarm && new Date(alarm.state);
+        var time = 'Alarm unavailable';
+        var label = source.name + '\u2019s next alarm';
+        if (upcoming && upcoming.getTime() >= now) {
+          time = upcoming.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', hour12: true});
+          var dayFormat = upcoming.getTime() - now < 7 * 86400000
+            ? {weekday: 'short'} : {month: 'short', day: 'numeric'};
+          label += ' \u00b7 ' + upcoming.toLocaleDateString('en-US', dayFormat);
+        } else if (spot && spot.state !== 'unavailable' && spot.attributes.total_active === 0) {
+          time = 'No alarm set';
+        }
+        if (alarmTime.textContent !== time) alarmTime.textContent = time;
+        if (alarmLabel.textContent !== label) alarmLabel.textContent = label;
+      }
+
+      function fitAlertHeadline() {
+        alertBand.classList.remove('compact');
+        alertBand.classList.remove('wrap');
+        if (alertHeadline.scrollWidth <= alertHeadline.clientWidth) return;
+        alertBand.classList.add('compact');
+        if (alertHeadline.scrollWidth > alertHeadline.clientWidth) alertBand.classList.add('wrap');
+      }
+
       function render() {
+        var now = Date.now();
         var active = states['sensor.kiosk_active_camera_view'];
         var header = states['sensor.bedroom_kiosk_header'];
         var alert = states['sensor.kiosk_household_alert'];
@@ -293,6 +360,7 @@
         band.paddingRight = seasonal.art || peek ? '136px' : '24px';
 
         var nextCamera = eventCameras[mode] || null;
+        var returningToDefault = !nextCamera && !!eventCamera;
         if (nextCamera !== eventCamera) {
           eventCamera = nextCamera;
           delete pendingImages['event-image'];
@@ -314,15 +382,18 @@
         }
 
         if (header) {
-          document.getElementById('header-headline').textContent = header.state;
-          document.getElementById('header-detail').textContent = header.attributes.detail || '';
+          // The status sensor currently contains a stray U+00C2 before separators and degrees.
+          document.getElementById('header-detail').textContent = (header.attributes.detail || '').replace(/\u00c2(?=[\u00b0\u00b7])/g, '');
         }
+        if (connected) renderAlarm(now);
         if (window.BearStoneKioskAmbient || alert) {
           var slides = window.BearStoneKioskAmbient
-            ? window.BearStoneKioskAmbient.build(states, new Date()).items
+            ? window.BearStoneKioskAmbient.build(states, new Date(now)).items
             : [{title: alert.state, detail: alert.attributes.detail || ''}];
-          var slide = slides[Math.floor(Date.now() / 10000) % slides.length];
-          document.getElementById('alert-headline').textContent = slide.title;
+          var slide = slides[Math.floor(now / 10000) % slides.length];
+          var titleChanged = alertHeadline.textContent !== slide.title;
+          if (titleChanged) alertHeadline.textContent = slide.title;
+          if (!eventCamera && (titleChanged || returningToDefault)) fitAlertHeadline();
           document.getElementById('alert-detail').textContent = slide.detail;
         }
       }
@@ -389,6 +460,7 @@
         }
       });
       client.start();
+      window.addEventListener('resize', fitAlertHeadline);
       window.setTimeout(refreshImages, 1000);
       window.setInterval(render, 1000);
       window.setInterval(refreshImages, 4000);

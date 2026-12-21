@@ -4,6 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Infrastructure Partial - Network, DNS, and external services
+# Related Issue: 2144
 #  Current WAN telemetry, dual Pi-hole operations, and website health.
 # -------------------------------------------------------------------
 # Notes: Pi-hole blocking controls are mirrored by pihole_ha.yaml.
@@ -268,7 +269,10 @@
       cards:
       - type: custom:button-card
         template: bearstone_infra_panel_header
-        name: Pi-hole DNS
+        name: '<a class="panel-link" href="/dashboard-infrastructure/pihole" aria-label="Pi-hole DNS controls">Pi-hole DNS</a>'
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-infrastructure/pihole
 
       - type: custom:button-card
         template: bearstone_infra_list_row_running
@@ -324,24 +328,16 @@
         state_display: >
           [[[ return String(entity?.state ?? 'NO DATA').toUpperCase(); ]]]
 
-      # Native navigation button exposes the shortcut to keyboard and VoiceOver.
-      - type: button
-        name: Open Pi-hole Controls
-        icon: mdi:chart-box-outline
-        icon_height: 24px
-        card_mod:
-          style: !include /config/dashboards/infrastructure/card_mod/native_button.yaml
-        tap_action:
-          action: navigate
-          navigation_path: /dashboard-infrastructure/pihole
-
     - type: custom:vertical-stack-in-card
       card_mod:
         style: !include /config/dashboards/infrastructure/card_mod/infra_panel.yaml
       cards:
       - type: custom:button-card
         template: bearstone_infra_panel_header
-        name: Website Health
+        name: '<a class="panel-link" href="/dashboard-infrastructure/website-health" aria-label="Website Health details">Website Health</a>'
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-infrastructure/website-health
 
       - type: custom:button-card
         template: bearstone_infra_list_row_running
@@ -350,6 +346,9 @@
         icon: mdi:web
         state_display: >
           [[[ return entity?.state === 'on' ? 'UP' : String(entity?.state ?? 'NO DATA').toUpperCase(); ]]]
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-infrastructure/website-health
 
       - type: custom:button-card
         template: bearstone_infra_list_row_running
@@ -358,6 +357,9 @@
         icon: mdi:web
         state_display: >
           [[[ return entity?.state === 'on' ? 'UP' : String(entity?.state ?? 'NO DATA').toUpperCase(); ]]]
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-infrastructure/website-health
 
       - type: custom:button-card
         template: bearstone_infra_list_row_running
@@ -366,6 +368,9 @@
         icon: mdi:web-check
         state_display: >
           [[[ return entity?.state === 'on' ? 'UP' : String(entity?.state ?? 'NO DATA').toUpperCase(); ]]]
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-infrastructure/website-health
 
       - type: custom:button-card
         template: bearstone_infra_list_row
@@ -376,8 +381,11 @@
           [[[
             const down = Number(entity?.state);
             if (!Number.isFinite(down)) return 'NO DATA';
-            return `${3 - down}/3 MONITORS UP`;
+            return `${3 - down}/3 UP`;
           ]]]
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-infrastructure/website-health
 
       - type: custom:button-card
         template: bearstone_infra_list_row
@@ -406,14 +414,44 @@
               : 'DATE UNKNOWN';
             return `${next.name.toUpperCase()} | ${Math.round(next.days)} DAYS | ${date}`;
           ]]]
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-infrastructure/website-health
 
-      # Native navigation button exposes the shortcut to keyboard and VoiceOver.
-      - type: button
-        name: Open Website Details
-        icon: mdi:chart-box-outline
-        icon_height: 24px
-        card_mod:
-          style: !include /config/dashboards/infrastructure/card_mod/native_button.yaml
+      - type: custom:button-card
+        template: bearstone_infra_update_row
+        entity: sensor.infra_internal_certificate_expiry
+        name: Next Internal Cert Expiry
+        icon: mdi:shield-lock-outline
+        triggers_update:
+        - sensor.time
+        - binary_sensor.infra_internal_certificate_problem
+        variables:
+          apt_severity: >
+            [[[
+              const health = states['binary_sensor.infra_internal_certificate_problem'];
+              if (health?.state !== 'off') return 'overdue';
+              return health.attributes.notice ? 'scheduled' : 'neutral';
+            ]]]
+        state_display: >
+          [[[
+            const checked = Date.parse(entity?.attributes?.checked_at);
+            if (!Number.isFinite(checked)) return 'NO DATA';
+            if (Date.now() - checked >= 10800000) return 'STALE';
+            const delta = Date.parse(entity?.state) - Date.now();
+            if (!Number.isFinite(delta)) return 'CHECK';
+            if (delta <= 0) return 'EXPIRED';
+            if (delta <= 172800000) return Math.ceil(delta / 3600000) + 'H LEFT';
+            return Math.ceil(delta / 86400000) + ' DAYS';
+          ]]]
+        label: >
+          [[[
+            const next = entity?.attributes?.certificates?.find(row => row.expires > 0);
+            if (!next) return 'Check the certificate monitor';
+            const date = new Date(next.expires * 1000).toLocaleDateString('en-US',
+              {month: 'short', day: 'numeric', year: 'numeric', timeZone: hass.config.time_zone});
+            return next.service + ' · ' + date;
+          ]]]
         tap_action:
           action: navigate
           navigation_path: /dashboard-infrastructure/website-health
@@ -553,7 +591,7 @@
       cards:
       - type: custom:button-card
         template: bearstone_infra_panel_header
-        name: Office Desk Switch - GS724TPP
+        name: Office Core - GS724TPP
         icon: mdi:lan
 
       - type: custom:button-card

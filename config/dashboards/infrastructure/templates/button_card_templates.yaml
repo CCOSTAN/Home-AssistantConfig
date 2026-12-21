@@ -227,6 +227,122 @@ bearstone_infra_album_summary:
     - overflow-wrap: anywhere
     - text-align: left
 
+# Shared Power view. Charge and reserve are independent, including off-grid use.
+bearstone_infra_powerwall:
+  template: bearstone_infra_base
+  triggers_update:
+    - binary_sensor.powerwall_status
+    - binary_sensor.powerwall_grid_status
+    - sensor.powerwall_battery_power
+    - sensor.powerwall_backup_reserve
+  show_label: true
+  variables:
+    charge: '[[[ return Number(entity?.state); ]]]'
+    reserve: '[[[ return Number(states["sensor.powerwall_backup_reserve"]?.state); ]]]'
+    supply: >
+      [[[
+        const wall = states['binary_sensor.powerwall_status']?.state;
+        const grid = states['binary_sensor.powerwall_grid_status']?.state;
+        if (wall !== 'on') return wall === 'off' ? 'Offline' : 'Status unavailable';
+        return grid === 'on' ? 'Online · Grid connected' :
+          grid === 'off' ? 'Online · Off grid' : 'Online · Grid unknown';
+      ]]]
+    tone: >
+      [[[
+        const grid = states['binary_sensor.powerwall_grid_status']?.state;
+        if (states['binary_sensor.powerwall_status']?.state !== 'on') return 'var(--error-color)';
+        return grid === 'on' ? 'var(--success-color, #168862)' : 'var(--warning-color)';
+      ]]]
+  state_display: >
+    [[[
+      const value = variables.charge;
+      return Number.isFinite(value) ? Math.round(value) + '% charged' : 'Charge unavailable';
+    ]]]
+  label: >
+    [[[
+      const kw = Number(states['sensor.powerwall_battery_power']?.state);
+      const flow = !Number.isFinite(kw) ? 'Flow unavailable' : Math.abs(kw) < 0.01 ? 'Idle' :
+        (kw < 0 ? 'Charging ' : 'Discharging ') + Math.abs(kw).toFixed(2) + ' kW';
+      const reserve = Number.isFinite(variables.reserve) ? Math.round(variables.reserve) + '% reserve' : 'Reserve unavailable';
+      return reserve + ' · ' + flow;
+    ]]]
+  custom_fields:
+    supply: '[[[ return variables.supply; ]]]'
+    energy: Open Energy ↗
+    gauge: >
+      [[[
+        const pct = n => Math.max(0, Math.min(100, n));
+        const fill = Number.isFinite(variables.charge) ? pct(variables.charge) : 0;
+        const tick = Number.isFinite(variables.reserve) ? pct(variables.reserve) : null;
+        return `<svg viewBox="0 0 100 128" width="100%" height="100%" aria-hidden="true">
+          <ellipse cx="51" cy="122" rx="38" ry="4" fill="#284359" opacity=".14"/>
+          <rect x="17" y="5" width="72" height="113" rx="8" fill="#293942"/>
+          <rect x="11" y="4" width="72" height="114" rx="8" fill="#fbfdfe" stroke="#b9c8d0"/>
+          <path d="M15 111 Q15 115 21 115 H73 Q79 115 79 111" fill="none" stroke="#e3ebef" stroke-width="3"/>
+          <text x="47" y="25" text-anchor="middle" font-size="7" fill="#354657" letter-spacing="3" font-weight="700">TESLA</text>
+          <path d="M50 47 L37 65 H46 L43 79 L57 59 H48 Z" fill="#d2dfe4"/>
+          <rect x="84" y="11" width="4" height="100" rx="2" fill="#627781"/>
+          <rect x="84" y="${111-fill}" width="4" height="${fill}" rx="2" fill="#56e9b4"/>
+          ${tick === null ? '' : `<path d="M81 ${111-tick} h13" stroke="#e58a21" stroke-width="3" stroke-linecap="round"/>`}
+        </svg>`;
+      ]]]
+    level: >
+      [[[
+        const n = variables.charge, r = variables.reserve;
+        const pct = v => Math.max(0, Math.min(100, v));
+        const mark = Number.isFinite(r) ? `<i style="position:absolute;left:calc(${pct(r)}% - 2px);width:4px;height:14px;top:-3px;border-radius:2px;background:#e58a21"></i>` : '';
+        return `<div aria-hidden="true" style="position:relative;border-radius:6px;height:8px;background:var(--divider-color)">
+          <div style="height:100%;border-radius:6px;width:${Number.isFinite(n) ? pct(n) : 0}%;background:#168862"></div>${mark}</div>`;
+      ]]]
+  styles:
+    card:
+    - padding: 16px
+    - background: linear-gradient(110deg, var(--ha-card-background, var(--card-background-color)) 30%, rgba(22,136,98,.11))
+    grid:
+    - grid-template-areas: '"i n gauge" "supply supply gauge" "s s gauge" "level level gauge" "l l gauge" "energy energy gauge"'
+    - grid-template-columns: 22px minmax(0, 1fr) clamp(78px, 13vw, 140px)
+    - grid-template-rows: repeat(6, min-content)
+    - column-gap: 8px
+    - row-gap: 5px
+    icon:
+    - color: '[[[ return variables.tone; ]]]'
+    name:
+    - font-size: 17px
+    - white-space: normal
+    - text-align: left
+    state:
+    - margin-top: 4px
+    - font-size: clamp(19px, 2.4vw, 26px)
+    - font-weight: 700
+    - opacity: 1
+    - white-space: normal
+    - text-align: left
+    label:
+    - justify-self: start
+    - white-space: normal
+    - font-size: 13px
+    - text-align: left
+    custom_fields:
+      supply:
+      - justify-self: start
+      - font-weight: 600
+      - font-size: 13px
+      - white-space: normal
+      - text-align: left
+      - color: '[[[ return variables.tone; ]]]'
+      level:
+      - margin: 5px 0
+      - justify-self: stretch
+      gauge:
+      - height: 150px
+      - align-self: center
+      energy:
+      - color: var(--primary-color)
+      - justify-self: start
+      - font-size: 13px
+      - font-weight: 600
+      - margin-top: 3px
+
 bearstone_infra_reboot:
   template: bearstone_infra_tile
   show_state: false
@@ -770,6 +886,11 @@ bearstone_infra_container_row:
 
 # Seasonal paint stays inside the existing header; dimensions and content are unchanged.
 bearstone_infra_panel_header:
+  # A linked heading remains reachable by keyboard without a second navigation row.
+  extra_styles: |
+    #name a.panel-link { color: inherit; text-decoration: none; pointer-events: auto; }
+    #name a.panel-link::after { content: ""; position: absolute; inset: 0; }
+    #name a.panel-link:focus-visible::after { outline: 3px solid var(--primary-color); outline-offset: -3px; }
   variables:
     seasonal: '[[[ return window.BearStoneKioskAmbient?.seasonal?.(states) || {mode: "standard", wash: "none", emblem: ""}; ]]]'
   triggers_update:
@@ -1550,9 +1671,18 @@ bearstone_health_sleep_timeline:
 bearstone_health_snore_mode:
   template: bearstone_mobile_control
   icon: mdi:bed
+  variables:
+    can_set_snore: >
+      [[[
+        const preset = entity?.entity_id === 'input_boolean.carlo_snore'
+          ? states['select.bed_left_preset'] : states['select.bed_right_preset'];
+        return preset && preset.state !== 'unavailable'
+          && preset.attributes.options?.includes(entity.state === 'on' ? 'Flat' : 'Snore');
+      ]]]
   styles:
     card:
     - min-height: 84px
+    - opacity: '[[[ return variables.can_set_snore ? "1" : "0.4"; ]]]'
     name:
     - font-size: 22px
     - line-height: 1.2
@@ -1560,7 +1690,7 @@ bearstone_health_snore_mode:
     - font-size: 20px
     - line-height: 1.2
   tap_action:
-    action: toggle
+    action: '[[[ return variables.can_set_snore ? "toggle" : "none"; ]]]'
     confirmation:
       text: '[[[ return "Turn " + entity.attributes.friendly_name + (entity.state === "on" ? " off and select Flat?" : " on and select Snore?"); ]]]'
   hold_action:
@@ -1571,17 +1701,19 @@ bearstone_health_bed_preset:
   show_state: false
   variables:
     preset: ''
+    available: '[[[ return entity?.attributes?.options?.includes(variables.preset) && entity.state !== "unavailable"; ]]]'
   styles:
     card:
     - min-height: 68px
     - border-radius: 16px
     - border: '[[[ return entity?.state === variables.preset ? "2px solid var(--primary-color)" : "1px solid var(--divider-color)"; ]]]'
+    - opacity: '[[[ return variables.available ? "1" : "0.4"; ]]]'
     name:
     - font-size: 24px
     - font-weight: 700
     - white-space: normal
   tap_action:
-    action: '[[[ return entity?.attributes?.options?.includes(variables.preset) && !["unknown", "unavailable"].includes(entity.state) ? "call-service" : "none"; ]]]'
+    action: '[[[ return variables.available ? "call-service" : "none"; ]]]'
     service: select.select_option
     service_data:
       entity_id: '[[[ return entity.entity_id; ]]]'
@@ -1592,7 +1724,12 @@ bearstone_health_bed_preset:
 bearstone_health_bed_controls:
   template: bearstone_health_kpi
   show_label: true
-  label: Bed controls
+  label: >
+    [[[
+      if (!entity?.entity_id.startsWith('number.bed_')) return 'Bed controls';
+      if (states['binary_sensor.house_local_mode']?.state !== 'on') return 'SleepIQ';
+      return Number.isFinite(Number(entity.state)) ? 'Bluetooth' : 'BLE offline';
+    ]]]
   variables:
     detail_layout: true
   tap_action:

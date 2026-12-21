@@ -4,7 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Infrastructure Partial - Website health
-# Related Issue: 2112
+# Related Issue: 2112, 2144
 #  Current UptimeRobot availability, domain registration, and actionable exceptions.
 # -------------------------------------------------------------------
 # Notes: The installed UptimeRobot integration exposes current monitor state, not Kuma-style rollups.
@@ -103,6 +103,75 @@
         name: kingcrafthomes.com
         icon: mdi:calendar-clock
         state_display: '[[[ return `${entity.state} days`; ]]]'
+
+# -------------------------------------------------------------------
+# Internal certificates, earliest expiry first. Keep shared hostnames separate by port.
+# -------------------------------------------------------------------
+- type: grid
+  column_span: 4
+  columns: 1
+  square: false
+  cards:
+  - type: custom:vertical-stack-in-card
+    grid_options:
+      columns: full
+    card_mod:
+      style: !include /config/dashboards/infrastructure/card_mod/infra_panel.yaml
+    cards:
+    - type: custom:button-card
+      template: bearstone_infra_panel_header
+      entity: sensor.infra_internal_certificate_expiry
+      name: >
+        [[[
+          const checked = Date.parse(entity?.attributes?.checked_at);
+          const info = !Number.isFinite(checked) ? 'No report' :
+            new Date(checked).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: hass.config.time_zone});
+          return 'Internal HTTPS Certificates · ' + (Number.isFinite(checked) ? 'Checked ' : '') + info;
+        ]]]
+    - type: custom:auto-entities
+      show_empty: false
+      card:
+        type: custom:layout-card
+        layout_type: custom:grid-layout
+        layout:
+          grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr))
+          grid-auto-flow: row
+          grid-auto-rows: min-content
+          grid-gap: 8px
+          margin: 0
+      card_param: cards
+      filter:
+        template: >-
+          {% set source = 'sensor.infra_internal_certificate_expiry' %}
+          {% set rows = state_attr(source, 'certificates') or [] %}
+          {% set current = as_timestamp(now()) %}
+          {% set stale = current - as_timestamp(state_attr(source, 'checked_at'), 0) >= 10800 %}
+          {% set entry_paths = {'Joanna': '/miniapp/joanna/', 'BearClaw Admin': '/admin',
+                                 'Pi-hole Primary': '/admin/', 'Pi-hole Secondary': '/admin/'} %}
+          {% set ns = namespace(cards=[]) %}
+          {% for row in rows %}
+            {% set left = row.expires - current %}
+            {% set days = (left / 86400) | round(0, 'ceil') | int %}
+            {% set hours = (left / 3600) | round(0, 'ceil') | int %}
+            {% set expiry = row.expires | timestamp_custom('%b %d, %Y %H:%M') if row.expires else 'No expiry' %}
+            {% set status = 'STALE' if stale else 'NO DATA' if not row.expires else
+                            'EXPIRED' if left <= 0 else (hours ~ 'H LEFT') if hours <= 48 else days ~ ' DAYS' %}
+            {% set fault = row.issues or not row.expires or hours <= 48 %}
+            {% set color = 'error' if stale else 'overdue' if fault else 'scheduled' if days <= 7 else 'healthy' %}
+            {% set detail = row.address ~ ' | ' ~ expiry %}
+            {% if row.issues %}
+              {% set detail = detail ~ ' | Check ' ~ (row.issues | join(', ')) %}
+            {% endif %}
+            {% set ns.cards = ns.cards + [{
+              'type': 'custom:button-card', 'template': 'bearstone_infra_update_row',
+              'entity': source, 'name': row.service, 'label': detail,
+              'icon': 'mdi:shield-alert-outline' if stale or fault else 'mdi:shield-check-outline',
+              'variables': {'apt_severity': color}, 'state_display': status,
+              'tap_action': {'action': 'url',
+                             'url_path': 'https://' ~ row.address ~ entry_paths.get(row.service, '/')}
+            }] %}
+          {% endfor %}
+          {{ ns.cards | to_json }}
 
 # -------------------------------------------------------------------
 # Actionable exceptions
