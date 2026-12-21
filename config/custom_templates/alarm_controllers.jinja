@@ -1,0 +1,60 @@
+{# Keep the last known boot and three recent restarts across API reconnects.
+   Use each minute's RSSI once. Freeze the slow reference during degradation. #}
+{% macro controller(previous, marker, rssi, ts, returns) -%}
+  {% set online = marker not in ['', 'unknown', 'unavailable', none] and rssi is not none %}
+  {% set last = previous.get('boot') %}
+  {% set boots = previous.get('restarts', []) | select('gt', ts - 3600) | list %}
+  {% if online and last and marker != last %}
+    {% set boots = (boots + [ts])[-3:] %}
+  {% endif %}
+  {% set lost = (previous.get('lost') or ts) if not online else none %}
+  {% set back = (previous.get('back') or ts) if online and previous.get('offline') else none %}
+  {% set offline = (ts - lost >= 300 or previous.get('offline', false)) if lost else
+                   (back is not none and ts - back < 60) %}
+  {% set baseline = previous.get('baseline') %}
+  {% set weak = previous.get('weak', false) %}
+  {% set since = previous.get('since') %}
+  {% set minute = ts // 60 %}
+  {% if online %}
+    {% set baseline = baseline if baseline is not none else rssi %}
+    {% set poor = rssi <= -78 or (rssi <= -70 and baseline - rssi >= 10) %}
+    {% set clear = rssi >= -73 and (rssi > -70 or baseline - rssi <= 6) %}
+    {% set moving = clear if weak else poor %}
+    {% set since = (since or ts) if moving else none %}
+    {% if since and ts - since >= (300 if weak else 900) %}
+      {% set weak = not weak %}
+      {% set since = none %}
+    {% endif %}
+    {% if not poor and not weak and minute != previous.get('minute') %}
+      {% set baseline = (baseline + (rssi - baseline) / 60) | round(2) %}
+    {% endif %}
+  {% else %}
+    {% set since = none %}
+  {% endif %}
+  {% do returns(dict(boot=marker if online else last, restarts=boots, lost=lost,
+      offline=offline, back=back if offline else none, weak=weak, since=since,
+      baseline=baseline, minute=minute, rssi=rssi if online else none)) %}
+{%- endmacro %}
+
+{% macro snapshot(previous, ts, returns) -%}
+  {% set ns = namespace(nodes={}, issues=[], offline=[]) %}
+  {% for n in ['1','2','3'] %}
+    {% set prefix = 'sensor.alarm_mcu_' ~ n ~ '_' %}
+    {% set row = (controller | as_function)(previous.get(n, {}), states(prefix ~ 'boot_id'),
+                  states(prefix ~ 'wifi_signal') | float(none), ts) %}
+    {% set ns.nodes = dict(ns.nodes, **{n: row}) %}
+    {% set label = 'MCU ' ~ n %}
+    {% if row.offline %}
+      {% set ns.offline = ns.offline + [label] %}
+      {% set ns.issues = ns.issues + [label ~ ' offline'] %}
+    {% endif %}
+    {% if row.restarts | count >= 3 %}
+      {% set ns.issues = ns.issues + [label ~ ' repeated restarts'] %}
+    {% endif %}
+    {% if row.weak %}
+      {% set ns.issues = ns.issues + [label ~ ' weak Wi-Fi'] %}
+    {% endif %}
+  {% endfor %}
+  {% do returns(dict(nodes=ns.nodes, issues=ns.issues, offline=ns.offline,
+      severity='critical' if ns.offline else 'warning' if ns.issues else 'ok')) %}
+{%- endmacro %}

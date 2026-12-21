@@ -1,0 +1,136 @@
+######################################################################
+# @CCOSTAN - Follow Me on X
+# For more info visit https://www.vcloudinfo.com/click-here
+# Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
+# -------------------------------------------------------------------
+# Wired alarm controller health - ESPHome diagnostics and operator alerts
+# Related Issue: 2140
+# -------------------------------------------------------------------
+# Notes: Contact polarity and HVAC exclusions stay in alarm.yaml.
+# Notes: The ESPHome boot marker changes once per boot, never on API reconnect.
+# Notes: One restored incident list prevents duplicate pushes and dispatches across reloads.
+# Notes: Five minutes offline, one minute back. Three restarts per hour.
+# Notes: Wi-Fi warning after 15 min at -78 dBm or a 10 dB drop to -70 or worse.
+# Notes: See alarm_controllers.jinja for the slow reference and recovery thresholds.
+######################################################################
+
+input_text:
+  alarm_controller_incidents:
+    name: Alarm controller incidents
+    max: 255
+
+template:
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "*"
+      - trigger: state
+        entity_id:
+          - sensor.alarm_mcu_1_boot_id
+          - sensor.alarm_mcu_2_boot_id
+          - sensor.alarm_mcu_3_boot_id
+          - sensor.alarm_mcu_1_wifi_signal
+          - sensor.alarm_mcu_2_wifi_signal
+          - sensor.alarm_mcu_3_wifi_signal
+        to: null
+    actions:
+      - variables:
+          health: >-
+            {% from 'alarm_controllers.jinja' import snapshot %}
+            {% set previous = state_attr('sensor.alarm_controller_health', 'nodes') %}
+            {{ (snapshot | as_function)(previous if previous is mapping else {}, as_timestamp(now()) | int) }}
+    sensor:
+      - name: Alarm Controller Health
+        unique_id: alarm_controller_health
+        icon: mdi:shield-home-outline
+        state: "{{ health.severity }}"
+        attributes:
+          nodes: "{{ health.nodes }}"
+          issues: "{{ health.issues }}"
+          offline: "{{ health.offline }}"
+
+automation:
+  - id: infra_alarm_controller_health
+    alias: "Systems - Wired alarm controller incidents"
+    description: "Group new faults into one read-only Joanna investigation. Only outages and recoveries go to the operator."
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: sensor.alarm_controller_health
+        attribute: issues
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ has_value('sensor.alarm_controller_health') and
+             state_attr('sensor.alarm_controller_health', 'issues') is sequence and
+             expand('input_text.alarm_controller_incidents') | count == 1 and
+             not is_state('input_text.alarm_controller_incidents','unavailable') }}
+    actions:
+      - variables:
+          current: "{{ state_attr('sensor.alarm_controller_health', 'issues') }}"
+          previous: >-
+            {% set raw = states('input_text.alarm_controller_incidents') %}
+            {{ raw.split('|') if raw not in ['unknown','clear',''] else [] }}
+          signature: "{{ current | join('|') or 'clear' }}"
+          new: "{{ current | reject('in', previous) | list }}"
+          down: "{{ new | select('search', ' offline$') | list }}"
+          back: "{{ previous | reject('in', current) | select('search', ' offline$') | list }}"
+          ongoing: "{{ current | select('in', previous) | select('search', ' offline$') | list }}"
+      - condition: template
+        value_template: "{{ signature != states('input_text.alarm_controller_incidents') }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.alarm_controller_incidents
+        data:
+          value: "{{ signature }}"
+      - if: "{{ down | count > 0 or back | count > 0 }}"
+        then:
+          - action: script.notify_engine
+            continue_on_error: true
+            data:
+              who: carlo
+              title: "{{ 'Alarm controller offline' if down else 'Alarm controller reconnected' }}"
+              value1: >-
+                {% if down %}{{ down | join(', ') }} for five minutes. Contact readings may be missing.{% endif %}
+                {% if back %}{{ back | join(', ') | replace(' offline', '') }} back online for one minute.{% endif %}
+                {% if ongoing %}Still offline - {{ ongoing | join(', ') | replace(' offline', '') }}.{% endif %}
+              group: infrastructure
+              tag: alarm-controller-health
+              url: /lovelace/windows
+      - condition: template
+        value_template: "{{ new | count > 0 }}"
+      - action: script.joanna_dispatch
+        response_variable: receipt
+        continue_on_error: true
+        data:
+          source: home_assistant_automation.infra_alarm_controller_health
+          trigger_context: "Wired alarm controller health changed"
+          summary: "{{ new | join(', ') }}"
+          entity_ids: >-
+            {% set ns = namespace(ids=['sensor.alarm_controller_health']) %}
+            {% for n in ['1','2','3'] if new | select('match', '^MCU ' ~ n ~ ' ') | list %}
+              {% set base = 'sensor.alarm_mcu_' ~ n ~ '_' %}
+              {% set ns.ids = ns.ids + [base ~ 'boot_id', base ~ 'uptime', base ~ 'wifi_signal'] %}
+            {% endfor %}
+            {{ ns.ids }}
+          diagnostics: "{{ {'issues': current, 'nodes': state_attr('sensor.alarm_controller_health', 'nodes')} }}"
+          request: >-
+            Read-only investigation. Follow the Wired alarm controller health playbook.
+            Verify live ESPHome availability, boot markers, recent updates and Wi-Fi history.
+            Report evidence and a next step in Systems only. Never reboot, flash, change
+            settings or send a separate message. Home Assistant owns recovery.
+      - variables:
+          body: "{{ receipt.get('content', {}) if receipt is mapping else {} }}"
+          job: >-
+            {{ (body.get('detail') or {}).get('jobId') or body.get('jobId')
+               if body is mapping and body.get('ok') else none }}
+      - if: "{{ not job }}"
+        then:
+          - action: system_log.write
+            data:
+              level: warning
+              message: "Joanna intake unconfirmed for {{ new | join(', ') }}. Check dispatch activity before retrying."
