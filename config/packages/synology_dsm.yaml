@@ -347,12 +347,10 @@ automation:
         {% else %}
           nas12
         {% endif %}
+      dsm_primary_url: !secret lan_dsm_primary_url
+      dsm_secondary_url: !secret lan_dsm_secondary_url
       dsm_url: >-
-        {% if trigger.entity_id == 'binary_sensor.carlo_nas01_synology_problem' %}
-          http://192.168.10.11:5000
-        {% else %}
-          https://192.168.10.12:5001
-        {% endif %}
+        {{ dsm_primary_url if trigger.entity_id == 'binary_sensor.carlo_nas01_synology_problem' else dsm_secondary_url }}
       severity_sensor: >-
         {% if trigger.entity_id == 'binary_sensor.carlo_nas01_synology_problem' %}
           sensor.carlo_nas01_synology_problem_severity

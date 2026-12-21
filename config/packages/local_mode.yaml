@@ -1,0 +1,106 @@
+######################################################################
+# @CCOSTAN - Follow Me on X
+# For more info visit https://www.vcloudinfo.com/click-here
+# Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
+# -------------------------------------------------------------------
+# House local mode - Use local control during a confirmed WAN outage
+# Related Issue: 2136, 2137
+# -------------------------------------------------------------------
+# Infrastructure owns the probes and debounce. Keep the last decision
+# through partial or missing results. Only a healthy WAN clears local mode.
+# Always-enrolled devices (August/Yale) read the flag in their own router.
+# Only list exclusive backup connections in the automation below.
+######################################################################
+
+template:
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: state
+        entity_id:
+          - binary_sensor.infra_wan_outage
+          - sensor.infra_wan_reachability
+        to: null
+      # Reconcile after template reloads even if the WAN state is unchanged.
+      - trigger: time_pattern
+        minutes: "*"
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ is_state('binary_sensor.infra_wan_outage', 'on')
+             or (is_state('binary_sensor.infra_wan_outage', 'off')
+                 and is_state('sensor.infra_wan_reachability', 'online')) }}
+    binary_sensor:
+      - name: House Local Mode
+        unique_id: house_local_mode
+        icon: mdi:lan
+        state: "{{ is_state('binary_sensor.infra_wan_outage', 'on') }}"
+
+automation:
+  - id: house_local_mode_bluetooth_backups
+    alias: "House Local Mode - Bluetooth backups"
+    description: "Manage exclusive fallback links. Never send a device control command."
+    # Let an in-flight setup finish before unloading it. Read current policy
+    # inside each queued run, including after a rapid WAN recovery.
+    mode: queued
+    max: 4
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.house_local_mode
+        to: ['on', 'off']
+      # A restored local flag alone must not start a connection on boot.
+      - trigger: state
+        entity_id: binary_sensor.infra_wan_outage
+        to: 'on'
+      - trigger: homeassistant
+        event: start
+      - trigger: homeassistant
+        event: shutdown
+        id: shutdown
+      - trigger: time_pattern
+        minutes: "/5"
+        id: reconcile
+    actions:
+      - variables:
+          event_id: "{{ trigger.id | default('') if trigger is defined else '' }}"
+      - repeat:
+          for_each:
+            - connection: binary_sensor.sleep_number_local_ble_connection
+              domain: adjustable_bed
+              connect: button.sleep_number_local_connect
+          sequence:
+            - variables:
+                entry: "{{ config_entry_id(repeat.item.connection) }}"
+            - condition: template
+              value_template: >-
+                {{ entry and config_entry_attr(entry, 'domain') == repeat.item.domain }}
+            - choose:
+                - conditions: >-
+                    {{ (event_id == 'shutdown' or is_state('binary_sensor.house_local_mode', 'off'))
+                       and config_entry_attr(entry, 'disabled_by') is none }}
+                  sequence:
+                    - action: homeassistant.disable_config_entry
+                      data:
+                        config_entry_id: "{{ entry }}"
+                - conditions: >-
+                    {{ event_id != 'shutdown' and is_state('binary_sensor.house_local_mode', 'on')
+                       and is_state('binary_sensor.infra_wan_outage', 'on')
+                       and is_state('sensor.infra_wan_reachability', 'offline')
+                       and config_entry_attr(entry, 'disabled_by') == 'user' }}
+                  sequence:
+                    - action: homeassistant.enable_config_entry
+                      data:
+                        config_entry_id: "{{ entry }}"
+                # Initial setup handles its own retries. Reconnect a dropped
+                # session only while local control is still required.
+                - conditions: >-
+                    {{ event_id == 'reconcile'
+                       and is_state('binary_sensor.house_local_mode', 'on')
+                       and config_entry_attr(entry, 'state') == 'loaded'
+                       and is_state(repeat.item.connection, 'off')
+                       and repeat.item.connect is defined
+                       and config_entry_id(repeat.item.connect) == entry }}
+                  sequence:
+                    - action: button.press
+                      target:
+                        entity_id: "{{ repeat.item.connect }}"

@@ -13,29 +13,72 @@
 ######################################################################
 
 automation:
+  # Listen to the outage itself so an existing quality warning cannot hide a disconnect.
+  - alias: "Internet WAN Outage Diagnosis"
+    id: infra_wan_outage_diagnosis
+    description: "Show the evidence at confirmation locally, including when mobile push cannot reach the house."
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.infra_wan_outage
+        to: "on"
+        id: outage
+      - trigger: state
+        entity_id: binary_sensor.house_local_mode
+        to: "off"
+        id: recovered
+    actions:
+      - if:
+          - condition: trigger
+            id: recovered
+        then:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: infra_wan_outage
+        else:
+          - variables:
+              diagnosis: >-
+                {% set cause = states('sensor.infra_wan_outage_evidence') %}
+                {% if cause == 'broadband' %}
+                  The gateway reports its broadband connection is down.
+                {% elif cause == 'likely upstream' %}
+                  The gateway reports broadband is up. The problem is likely upstream.
+                {% else %}
+                  The cause is undetermined.
+                {% endif %}
+          - action: persistent_notification.create
+            data:
+              notification_id: infra_wan_outage
+              title: "Internet outage"
+              message: "All four internet checks failed. {{ diagnosis }}"
+          - action: script.send_to_logbook
+            data:
+              topic: "NETWORK"
+              message: "All four internet checks failed. {{ diagnosis }}"
+
   - alias: "Internet WAN Degraded (Logbook)"
     id: notify-carlo-slow-internet-speed
-    description: "Logs an Activity entry for a corroborated outage or sustained WAN quality degradation."
+    description: "Logs sustained WAN quality degradation separately from full outages."
     trigger:
       - platform: state
         entity_id: binary_sensor.infra_wan_quality_degraded
         from: 'off'
         to: 'on'
+    condition:
+      - condition: template
+        value_template: "{{ not is_state('binary_sensor.infra_wan_outage', 'on') }}"
     action:
       - service: script.send_to_logbook
         data:
           topic: "NETWORK"
           message: >-
-            {% set outage = is_state('binary_sensor.infra_wan_outage', 'on') %}
             {% set severe = is_state('binary_sensor.infra_wan_severe_degradation', 'on') %}
             Reachability: {{ states('sensor.infra_wan_reachability') }},
             continuous latency: {{ states('sensor.infra_wan_latency_ms') }} ms,
             packet loss: {{ states('sensor.infra_wan_packet_loss') }}%.
             Latest Ookla capacity: {{ states('sensor.ookla_speedtest_download') }} Mbps down /
             {{ states('sensor.ookla_speedtest_upload') }} Mbps up.
-            {% if outage %}
-              Corroborated WAN outage detected.
-            {% elif severe %}
+            {% if severe %}
               Severe WAN quality remained degraded for 30 minutes.
             {% else %}
               WAN quality remained degraded for 6 hours.

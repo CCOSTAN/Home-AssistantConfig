@@ -6,9 +6,14 @@
 # SleepIQ - Bed presence and Sleep Number metrics
 #  Set up SleepIQ in Settings > Devices & services. This package uses its sensors.
 # -------------------------------------------------------------------
-# Related Issue: 1568, 1584
+# Related Issue: 1568, 1584, 2137
 # - Blog: https://www.vcloudinfo.com/2026/03/sleep-number-health-dashboard-home-assistant.html
+# Sleep window video: https://youtu.be/GRtp3yM3CdU
+# Phone and lights guide: https://www.vcloudinfo.com/2026/12/track-sleep-home-assistant-phone-lights.html
 # Notes: This split-head foundation maps Carlo to left, Stacey to right, and foot position to both.
+# Notes: SleepIQ always owns occupancy. local_mode.yaml enables the MCR entry
+#        only for WAN outages. Its cached readings survive a disconnect.
+#        The shared foot has no verified local mapping. Never guess a side.
 # Notes: "Carlo Snore Mode" (input_boolean) can be voice-controlled via Alexa.
 #        Preset option strings may differ per bed; adjust "Snore"/"Flat"
 #        below if needed to match your select entity's options.
@@ -107,6 +112,117 @@ group:
       - binary_sensor.sleepnumber_carlo_stacey_is_in_bed
 #      - sensor.Stacey_sleep_hours
 
+template:
+  # Bind each control to one physical source. During a handoff, require that
+  # the displayed source still matches the policy before accepting a command.
+  - variables:
+      cloud: number.sleepnumber_carlo_carlo_firmness
+      ble: number.sleep_number_local_sleep_number_setting_left
+    number:
+      - <<: &bed_number
+            max: 100
+            availability: &bed_available >-
+              {{ (is_state('binary_sensor.house_local_mode', 'off') and has_value(cloud))
+                 or (is_state('binary_sensor.house_local_mode', 'on') and ble != ''
+                     and is_state('binary_sensor.sleep_number_local_ble_connection', 'on')
+                     and has_value(ble)) }}
+            state: &bed_value >-
+              {% set source = ble if is_state('binary_sensor.house_local_mode', 'on') else cloud %}
+              {{ states(source) if source else none }}
+            attributes: &bed_attributes
+              source_entity: &bed_source >-
+                {{ ble if is_state('binary_sensor.house_local_mode', 'on') else cloud }}
+            set_value:
+              - variables:
+                  source: *bed_source
+                  ready: *bed_available
+              - condition: template
+                value_template: &bed_guard >-
+                  {{ ready and source and this.attributes.get('source_entity') == source }}
+              - action: number.set_value
+                target:
+                  entity_id: "{{ source }}"
+                data:
+                  value: "{{ value }}"
+        name: Bed Left Firmness
+        unique_id: bed_left_firmness
+        min: 5
+        step: 5
+  - variables:
+      cloud: number.sleepnumber_carlo_stacey_firmness
+      ble: number.sleep_number_local_sleep_number_setting_right
+    number:
+      - <<: *bed_number
+        name: Bed Right Firmness
+        unique_id: bed_right_firmness
+        min: 5
+        step: 5
+  - variables:
+      cloud: number.sleepnumber_carlo_left_head_position_2
+      ble: number.sleep_number_local_left_back_position
+    number:
+      - <<: &bed_position
+            <<: *bed_number
+            min: 0
+            step: 1
+        name: Bed Left Head Position
+        unique_id: bed_left_head_position
+  - variables:
+      cloud: number.sleepnumber_carlo_right_head_position_2
+      ble: number.sleep_number_local_right_back_position
+    number:
+      - <<: *bed_position
+        name: Bed Right Head Position
+        unique_id: bed_right_head_position
+  - variables:
+      cloud: number.sleepnumber_carlo_right_foot_position_2
+      ble: ""
+    number:
+      - <<: *bed_position
+        name: Bed Shared Foot Position
+        unique_id: bed_shared_foot_position
+  - variables:
+      cloud: select.sleepnumber_carlo_foundation_preset_left
+      ble: select.sleep_number_local_foundation_preset_left
+    select:
+      - <<: &bed_preset
+            # A manual adjustment can leave no named preset selected. The
+            # foundation still accepts its advertised options, including Flat.
+            availability: &bed_preset_available >-
+              {{ (is_state('binary_sensor.house_local_mode', 'off') and has_value(cloud))
+                 or (is_state('binary_sensor.house_local_mode', 'on')
+                     and is_state('binary_sensor.sleep_number_local_ble_connection', 'on')
+                     and not is_state(ble, 'unavailable') and (state_attr(ble, 'options') or []) | count > 0) }}
+            state: >-
+              {% set source = ble if is_state('binary_sensor.house_local_mode', 'on') else cloud %}
+              {{ states(source) if has_value(source) else none }}
+            attributes: *bed_attributes
+            options: >-
+              {% set source = ble if is_state('binary_sensor.house_local_mode', 'on') else cloud %}
+              {{ state_attr(source, 'options') or [] }}
+            select_option:
+              - variables:
+                  source: *bed_source
+                  ready: *bed_preset_available
+              - condition: template
+                value_template: *bed_guard
+              - condition: template
+                value_template: "{{ option in (state_attr(source, 'options') or []) }}"
+              - action: select.select_option
+                target:
+                  entity_id: "{{ source }}"
+                data:
+                  option: "{{ option }}"
+        name: Bed Left Preset
+        unique_id: bed_left_preset
+  - variables:
+      cloud: select.sleepnumber_carlo_foundation_preset_right
+      ble: select.sleep_number_local_foundation_preset_right
+    select:
+      - <<: *bed_preset
+        name: Bed Right Preset
+        unique_id: bed_right_preset
+
 automation:
   - alias: "CARLO-HOMEPC - Lock PC and Sleep Monitors When Carlo Is in Bed"
     id: 25c69640-4c38-46a2-82ae-5a32c3c6f1b4
@@ -139,8 +255,8 @@ automation:
         continue_on_error: true
         target:
           entity_id: >-
-            {{ 'select.sleepnumber_carlo_foundation_preset_left' if trigger.entity_id == 'input_boolean.carlo_snore'
-               else 'select.sleepnumber_carlo_foundation_preset_right' }}
+            {{ 'select.bed_left_preset' if trigger.entity_id == 'input_boolean.carlo_snore'
+               else 'select.bed_right_preset' }}
         data:
           option: "Snore"
 
@@ -159,8 +275,8 @@ automation:
         continue_on_error: true
         target:
           entity_id: >-
-            {{ 'select.sleepnumber_carlo_foundation_preset_left' if trigger.entity_id == 'input_boolean.carlo_snore'
-               else 'select.sleepnumber_carlo_foundation_preset_right' }}
+            {{ 'select.bed_left_preset' if trigger.entity_id == 'input_boolean.carlo_snore'
+               else 'select.bed_right_preset' }}
         data:
           option: "Flat"
 

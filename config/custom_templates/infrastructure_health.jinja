@@ -1,4 +1,37 @@
 {# Shared infrastructure health interpretation and severity. #}
+{# Served expiry is authoritative. now() also advances the alert between hourly reports. #}
+{% macro internal_certificate_health(returns) -%}
+  {% set source = 'sensor.infra_internal_certificate_expiry' %}
+  {% set rows = state_attr(source, 'certificates') or [] %}
+  {% set checked = as_timestamp(state_attr(source, 'checked_at'), 0) %}
+  {% set current = as_timestamp(now()) %}
+  {% set ns = namespace(alerts=[], notices=[]) %}
+  {% if not rows or current - checked >= 10800 %}
+    {% set ns.alerts = ['No recent certificate report'] %}
+  {% endif %}
+  {% for row in rows %}
+    {% set left = row.expires - current %}
+    {% if not row.expires %}
+      {% set status = 'no certificate data' %}
+    {% elif left <= 0 %}
+      {% set status = 'expired' %}
+    {% elif left <= 48 * 3600 %}
+      {% set status = 'expires in ' ~ ((left / 3600) | round(0, 'ceil') | int) ~ 'h' %}
+    {% elif row.issues %}
+      {% set status = 'check ' ~ (row.issues | join(', ')) %}
+    {% else %}
+      {% set status = '' %}
+    {% endif %}
+    {% if status %}
+      {% set ns.alerts = ns.alerts + [row.service ~ ' · ' ~ status] %}
+    {% elif left <= 7 * 86400 and current - checked < 10800 %}
+      {% set days = (left / 86400) | round(0, 'ceil') | int %}
+      {% set ns.notices = ns.notices + [row.service ~ ' in ' ~ days ~ ' days'] %}
+    {% endif %}
+  {% endfor %}
+  {% do returns({'alert': ns.alerts | join(' • '), 'notice': ns.notices | join(' • ')}) %}
+{%- endmacro %}
+
 {% macro website_monitor_snapshot(returns) -%}
   {% set monitored = ['binary_sensor.bear_stone', 'binary_sensor.vcloudinfo_com',
                       'binary_sensor.www_kingcrafthomes_com'] %}
@@ -33,8 +66,8 @@
   {% set flags_known = not missing and alarm_known and ('ALARM' not in tokens or alarm != '') %}
   {% set replacement = 'RB' in tokens or 'Replace battery!' in alarm %}
   {% set internal_failure = 'Internal UPS fault!' in alarm %}
-  {% set eligible = grid == 'on' and 'OL' in tokens and 'ALARM' in tokens and
-      other_tokens | count == 0 and warning and flags_known and not replacement and not internal_failure %}
+  {# Retired Eaton-specific exception: NUT ups now monitors the ABST800. Never suppress its alarms. #}
+  {% set eligible = false %}
   {% set started = states('input_text.infra_eaton_low_voltage_since') %}
   {% set started_ts = as_timestamp(started, none) %}
   {% set elapsed = as_timestamp(now()) - started_ts if started_ts is not none else -1 %}
@@ -145,6 +178,7 @@
   ] %}
   {% set health_sensors = [
     'sensor.bearclaw_scheduled_job_health',
+    'sensor.alarm_controller_health',
     'sensor.joanna_onenote_kb_health'
   ] %}
   {% set ns = namespace(severity='critical' if states('sensor.active_issues') | int(0) > 0 else 'healthy') %}
@@ -177,22 +211,24 @@
 
 {% macro ups_issues(returns) -%}
   {% set devices = [
-    ('Garage UPS', 'sensor.garage_ups_status_data', 'sensor.garage_ups_status', none),
-    ('Office Eaton 3S 550', 'sensor.office_ups_eaton_550_status_data', 'sensor.office_ups_eaton_550_status', 'sensor.office_office_ups_eaton_3s_550_alarms'),
-    ('Office CyberPower ST Series', 'sensor.office_ups_cyberpower_status_data', 'sensor.office_ups_cyberpower_status', none)
+    ('Garage UPS', 'sensor.garage_ups_status_data', 'sensor.garage_ups_status', 'sensor.garage_garage_ups_alarms'),
+    ('Office Amazon Basics 800', 'sensor.office_ups_eaton_550_status_data', 'sensor.office_ups_eaton_550_status', 'sensor.office_office_ups_eaton_3s_550_alarms'),
+    ('Office CyberPower ST625U', 'sensor.office_ups_cyberpower_status_data', 'sensor.office_ups_cyberpower_status', 'sensor.office_office_ups_cyberpower_st_series_alarms')
   ] %}
   {% set policy = (eaton_low_voltage_policy | as_function)() %}
   {% set ns = namespace(issues=[]) %}
   {% for name, raw_id, display_id, alarm_id in devices %}
     {% set raw = states(raw_id) | upper | trim %}
     {% set tokens = raw.split() %}
-    {% set alarm = states(alarm_id) if alarm_id else '' %}
+    {% set alarm = states(alarm_id) | trim %}
     {% set has_alarm = alarm | lower not in ['', 'none', 'unknown', 'unavailable', 'no alarms', 'no alarm'] %}
     {% set ignored = raw_id == 'sensor.office_ups_eaton_550_status_data' and policy.ignored %}
     {% if not ignored and ('OL' not in tokens or tokens | reject('in', ['OL', 'CHRG']) | list | count > 0 or has_alarm) %}
       {% set ns.issues = ns.issues + [{
         'name': name, 'entity_id': raw_id, 'status': states(display_id),
-        'status_data': raw, 'alarm': alarm if has_alarm else '',
+        'status_data': raw, 'alarm': alarm if has_alarm else
+          'Replace battery' if 'RB' in tokens else 'UPS overload' if 'OVER' in tokens else
+          'UPS alarm (no detail reported)' if 'ALARM' in tokens else '',
         'telemetry_missing': raw | lower in ['unknown', 'unavailable', 'none', '']
       }] %}
     {% endif %}
@@ -212,8 +248,10 @@
     'binary_sensor.infra_compute_degraded': 'off',
     'binary_sensor.infra_storage_degraded': 'off',
     'binary_sensor.infra_external_monitoring_degraded': 'off',
+    'binary_sensor.infra_internal_certificate_problem': 'off',
     'binary_sensor.tesla_home_charge_attention': 'off',
     'binary_sensor.infra_ups_problem': 'off',
+    'sensor.alarm_controller_health': 'ok',
     'binary_sensor.docker_host_maintenance_attention': 'off',
     'binary_sensor.hvac_maintenance_due': 'off',
     'binary_sensor.home_water_problem': 'off',

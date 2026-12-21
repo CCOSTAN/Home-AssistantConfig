@@ -4,6 +4,8 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Infrastructure - Observability, disk pressure, and Joanna review workflows
+# Related Issue: 2144
+# Related Issue: 2142
 # Related Issue: 2112
 # Related Issue: 2096
 # Related Issue: 1936
@@ -20,15 +22,17 @@
 # Notes: Scheduled-job issues count individually and share their detail rows across Systems and Joanna.
 # Notes: Cloudflare alerts use an authenticated Nabu Casa webhook, persistent Repairs, and owned-resource-only Joanna dispatch.
 # Notes: Certificate and unowned-domain alerts require human review; no Cloudflare DNS or security writes are authorized by an alert.
+# Notes: A local-only webhook reports independent LAN TLS checks. Its last trigger is the hourly heartbeat.
 # Notes: Cloudflare delivery is webhook-only; origin recovery reuses reports from existing website probes.
-# Notes: WAN outages require all four independent ICMP/HTTPS probes to fail continuously for 2 minutes.
+# Notes: All four WAN probes must fail. A fresh BGW disconnect confirms in 1 second, otherwise wait 2 minutes.
+# Keep the probe timer independent of gateway telemetry. A missing BGW reading never changes the outage state.
 # Notes: Continuous latency/loss determine WAN quality; Ookla throughput is a separate twice-daily capacity snapshot and never declares an outage.
 # Notes: Severe quality turns critical after 30 minutes above 250 ms or 25% loss; moderate quality degradation requires 6 hours above 80 ms or 5% loss.
 # Notes: Nightly Duplicati verification runs at 08:00 after the 05:00 Duplicati job and docker_14 reboot window.
 # Notes: Duplicati transport/API errors are logged only; repairs are reserved for proven failed or stale backups.
 # Notes: Duplicati failure Repairs enable a recovery poll that clears the Repair after a later successful run.
 # Notes: Duplicati verification persists its result and latest successful backup time for the Docker storage dashboard.
-# Notes: Monthly HA log hygiene review requests Telegram + public-safe GitHub issue follow-up only; Joanna must wait for approval before any changes.
+# Notes: Monthly log review returns a silent Joanna summary and a public-safe GitHub issue. Fixes require approval.
 # Notes: Numeric WAN telemetry exposes state_class so recorder can keep long-term statistics.
 # Notes: Docker host root disk usage uses Glances-backed normalized sensors; raw Glances sensors are recorder/logbook-filtered.
 # Notes: Disk-pressure dispatch allows bounded safe cleanup of disposable caches and old generated backup artifacts, but not live data or restarts.
@@ -49,7 +53,7 @@
 # Notes: UPS health covers alarms, abnormal NUT states, and telemetry loss across all three devices; utility status remains separate.
 # Notes: Sustained UPS faults create Repairs and dispatch Joanna once per changed incident; recovery clears them after two minutes.
 # Notes: Dashboard health inventory is shared by count/details in infrastructure_health.jinja; Repairs provide an additional all-clear gate.
-# Notes: Only the Eaton's sole low-voltage warning is acknowledged after 24 hours on confirmed mains with no RB/internal/other fault; raw NUT data is retained.
+# Notes: Legacy Eaton entity IDs now report the ABST800. The Eaton-specific warning exception is retired; raw alarms remain visible.
 # Notes: The warning timestamp restores across restarts; an outage or different fault resets it, and verified healthy telemetry clears it after two minutes.
 ######################################################################
 
@@ -185,8 +189,26 @@ command_line:
         - backup_dns
 
 template:
+  # Reuse the hourly monitor. No separate polls or lasting state helpers per service.
+  - triggers:
+      - trigger: event
+        event_type: infra_lan_tls_checked
+    sensor:
+      - name: Infra Internal Certificate Expiry
+        unique_id: infra_internal_certificate_expiry
+        default_entity_id: sensor.infra_internal_certificate_expiry
+        device_class: timestamp
+        icon: mdi:shield-lock-outline
+        state: >-
+          {% set expiries = trigger.event.data.certificates | map(attribute='expires')
+             | select('number') | select('gt', 0) | list %}
+          {{ (expiries | min | timestamp_utc) if expiries else none }}
+        attributes:
+          checked_at: "{{ trigger.event.time_fired.isoformat() }}"
+          certificates: "{{ trigger.event.data.certificates }}"
+
   - sensor:
-      - name: "Infra Eaton Display Status"
+      - name: "Infra Office UPS Display Status"
         unique_id: infra_eaton_display_status
         state: >-
           {% from 'infrastructure_health.jinja' import eaton_low_voltage_policy %}
@@ -268,6 +290,31 @@ template:
             {{ (dashboard_severity | as_function)() }}
           count_policy: "Scheduled jobs count individually; other health sources count once. Maximum with Repairs avoids adding overlapping Repairs twice."
 
+      # Keep current evidence separate from delayed sensors, which can restore
+      # their previous attributes during a template reload.
+      - name: "Infra WAN Outage Evidence"
+        unique_id: infra_wan_outage_evidence
+        icon: mdi:wan
+        state: >-
+          {% set wan = states('sensor.infra_wan_reachability') %}
+          {% if wan != 'offline' %}
+            {{ wan if wan in ['online', 'partial'] else 'unknown' }}
+          {% else %}
+            {% set probe = 'sensor.bgw_probe_payload' %}
+            {% set link = states('binary_sensor.bgw_broadband_connection') %}
+            {% set data = state_attr(probe, 'broadband') or {} %}
+            {% set age = as_timestamp(now()) - as_timestamp(state_attr(probe, 'collected_at'), 0) %}
+            {% set fresh = states(probe) in ['ok', 'degraded'] and 0 <= age <= 120 %}
+            {% set signals = [data.get('connection'), data.get('line_state')] if data is mapping else [] %}
+            {% if fresh and link == 'off' and ('down' in signals or 'disconnected' in signals) %}
+              broadband
+            {% elif fresh and link == 'on' and signals == ['up', 'up'] %}
+              likely upstream
+            {% else %}
+              undetermined
+            {% endif %}
+          {% endif %}
+
   - binary_sensor:
       - name: "Home Water Problem"
         unique_id: home_water_problem
@@ -308,14 +355,27 @@ template:
               {{ active }}
             {% endif %}
 
+      - name: "Infra WAN Probes Failed"
+        unique_id: infra_wan_probes_failed
+        # 119 seconds here plus the shared 1-second confirmation below.
+        delay_on: "00:01:59"
+        state: "{{ is_state('sensor.infra_wan_reachability', 'offline') }}"
+
       - name: "Infra WAN Outage"
         unique_id: infra_wan_outage
         device_class: problem
-        delay_on: "00:02:00"
+        # Let the gateway payload and connection sensor settle before acting.
+        delay_on: "00:00:01"
         delay_off: "00:01:00"
-        state: "{{ is_state('sensor.infra_wan_reachability', 'offline') }}"
+        # Once confirmed, a gateway change alone cannot end an outage.
+        state: >-
+          {{ is_state('sensor.infra_wan_reachability', 'offline')
+             and (this.state == 'on'
+                  or is_state('binary_sensor.infra_wan_probes_failed', 'on')
+                  or is_state('sensor.infra_wan_outage_evidence', 'broadband')) }}
         attributes:
-          evaluation_window: "2 minutes"
+          evaluation_window: >-
+            {{ '1 second' if is_state('sensor.infra_wan_outage_evidence', 'broadband') else '2 minutes' }}
           probe_policy: "all 4 probes failed"
 
       - name: "Infra WAN Capacity Degraded"
@@ -505,6 +565,21 @@ template:
             {% from 'infrastructure_health.jinja' import eaton_low_voltage_policy %}
             {{ (eaton_low_voltage_policy | as_function)() }}
 
+      - name: "Infra Internal Certificate Problem"
+        unique_id: infra_internal_certificate_problem
+        default_entity_id: binary_sensor.infra_internal_certificate_problem
+        device_class: problem
+        state: >-
+          {% from 'infrastructure_health.jinja' import internal_certificate_health %}
+          {{ (internal_certificate_health | as_function)().alert != '' }}
+        attributes:
+          detail: >-
+            {% from 'infrastructure_health.jinja' import internal_certificate_health %}
+            {{ (internal_certificate_health | as_function)().alert }}
+          notice: >-
+            {% from 'infrastructure_health.jinja' import internal_certificate_health %}
+            {{ (internal_certificate_health | as_function)().notice }}
+
       - name: "Infra Website Degraded"
         unique_id: infra_website_degraded
         device_class: problem
@@ -644,29 +719,30 @@ automation:
         event: start
       - platform: time_pattern
         minutes: "/5"
-    condition:
+    action:
+      # Automation-level variables are snapshots taken before the queue lock.
+      # Read the latest fault and the prior run's receipt only after our turn starts.
       - condition: template
         value_template: >-
-          {{ has_value('binary_sensor.infra_ups_problem') and
+          {{ states('binary_sensor.infra_ups_problem') in ['on', 'off'] and
              expand('input_text.infra_ups_incident_signature') | count > 0 and
              as_timestamp(now()) - as_timestamp(states.binary_sensor.infra_ups_problem.last_changed) >= 120 }}
-    variables:
-      issues: "{{ state_attr('binary_sensor.infra_ups_problem', 'issues') | default([], true) }}"
-      eaton_policy: "{{ state_attr('binary_sensor.infra_ups_problem', 'eaton_low_voltage_policy') | default({}, true) }}"
-      mains_ready: >-
-        {{ eaton_policy.get('eligible', false) and is_state('binary_sensor.powerwall_grid_status', 'on') and
-           as_timestamp(now()) - as_timestamp(states.binary_sensor.powerwall_grid_status.last_changed) >= 300 }}
-      signature: >-
-        {{ (eaton_policy.get('first_seen', '') ~ '|' ~ mains_ready ~ '|' ~
-            issues | map(attribute='entity_id') | join(',') ~ '|' ~
-            issues | map(attribute='status_data') | join(',') ~ '|' ~
-            issues | map(attribute='alarm') | join(','))[:255] if issues | count > 0 else 'clear' }}
-      previous: "{{ states('input_text.infra_ups_incident_signature') }}"
-      summary: >-
-        {% for issue in issues %}
-          {{ issue.name }}: {{ issue.alarm or issue.status }}{{ '; ' if not loop.last else '' }}
-        {% endfor %}
-    action:
+      - variables:
+          issues: "{{ state_attr('binary_sensor.infra_ups_problem', 'issues') | default([], true) }}"
+          eaton_policy: "{{ state_attr('binary_sensor.infra_ups_problem', 'eaton_low_voltage_policy') | default({}, true) }}"
+          mains_ready: >-
+            {{ eaton_policy.get('eligible', false) and is_state('binary_sensor.powerwall_grid_status', 'on') and
+               as_timestamp(now()) - as_timestamp(states.binary_sensor.powerwall_grid_status.last_changed) >= 300 }}
+          signature: >-
+            {{ (eaton_policy.get('first_seen', '') ~ '|' ~ mains_ready ~ '|' ~
+                issues | map(attribute='entity_id') | join(',') ~ '|' ~
+                issues | map(attribute='status_data') | join(',') ~ '|' ~
+                issues | map(attribute='alarm') | join(','))[:255] if issues | count > 0 else 'clear' }}
+          previous: "{{ states('input_text.infra_ups_incident_signature') }}"
+          summary: >-
+            {% for issue in issues %}
+              {{ issue.name }}: {{ issue.alarm or issue.status }}{{ '; ' if not loop.last else '' }}
+            {% endfor %}
       - choose:
           - conditions:
               - condition: state
@@ -680,16 +756,17 @@ automation:
                   description: >-
                     {{ summary }}. A reported charge percentage does not rule out a battery fault.
                     Joanna investigation requested. Keep this Repair open while the effective UPS health
-                    reports an issue; only the exact guarded Eaton warning expires after 24 hours.
+                    reports an issue. Do not acknowledge a hardware warning as recovery.
                   severity: error
                   persistent: true
               - if: "{{ signature != previous }}"
                 then:
                   - service: script.joanna_dispatch
+                    response_variable: ups_receipt
                     data:
                       trigger_context: "Sustained UPS fault or telemetry loss"
                       source: "home_assistant_automation.infra_ups_repair_and_dispatch"
-                      notify_telegram: true
+                      # HA receives the callback. Joanna routes fresh hardware alarms to its operator inbox.
                       summary: "{{ summary }}"
                       entity_ids:
                         - binary_sensor.infra_ups_problem
@@ -697,27 +774,29 @@ automation:
                         - sensor.office_ups_eaton_550_status_data
                         - sensor.office_ups_cyberpower_status_data
                         - sensor.office_office_ups_eaton_3s_550_alarms
+                        - sensor.garage_garage_ups_alarms
+                        - sensor.office_office_ups_cyberpower_st_series_alarms
                         - sensor.infra_eaton_display_status
                         - binary_sensor.powerwall_grid_status
                         - input_text.infra_eaton_low_voltage_since
                         - input_text.infra_eaton_nut_restart_incident
                       diagnostics: "{{ {'issues': issues, 'eaton_policy': eaton_policy, 'mains_ready': mains_ready} | tojson }}"
                       request: >-
-                        Follow the Office Eaton UPS Warning playbook for that device. Investigate each UPS fault using current Home Assistant and raw NUT
+                        The office primary NUT name ups now identifies the Amazon Basics ABST800; office_cyberpower identifies the CyberPower. Investigate each UPS fault using current Home Assistant and raw NUT
                         status, ups.alarm, battery telemetry, and driver/monitor logs. Distinguish
                         utility interruption, hardware/battery fault, and telemetry failure.
-                        Do not run a battery test, interrupt utility power, change outlets/shutdown
-                        policy, power-cycle a UPS, or reboot its host. For the sole Eaton low-voltage warning,
-                        one software-only Eaton driver restart per incident is authorized after five minutes
-                        of confirmed utility grid power, UPS OL, no RB/internal/other fault, and immediate
-                        pre-action rechecks. Record the incident before the attempt; verify fresh full-poll
-                        telemetry afterward. Do not restart during an outage or when any guard is unknown.
-                        If unchanged, report that the warning persists; HA acknowledges only this exact warning
-                        after its saved 24-hour grace period with all guards still true. Never overwrite raw NUT
-                        telemetry or remove other faults. Send Carlo a concise Telegram result
-                        with the affected UPS, exact alarm, evidence, and any physical action needed.
-                        During quiet hours retain the result for the morning briefing. An unresolved
-                        alarm remains an open issue until genuine recovery or this narrowly approved HA acknowledgment.
+                        Do not run a battery test, interrupt utility power, change outlets or shutdown
+                        policy, power-cycle a UPS, restart a driver, or reboot its host during this investigation.
+                        The retired Eaton warning exception and driver restart authority do not apply to the Amazon UPS.
+                        Preserve raw telemetry, report persistent faults and any physical action needed.
+                        During quiet hours retain the result for the morning briefing.
+                  - alias: "Keep the incident eligible for retry until Joanna accepts the job"
+                    condition: template
+                    value_template: >-
+                      {% set body = ups_receipt.get('content') if ups_receipt is mapping else none %}
+                      {% set job = body.get('detail') if body is mapping and body.get('detail') is mapping else body %}
+                      {{ body is mapping and 200 <= ups_receipt.get('status', 0) | int(0) < 300 and
+                         body.get('ok') == true and job.get('jobId', '') | default('', true) | trim != '' }}
                   - service: input_text.set_value
                     target:
                       entity_id: input_text.infra_ups_incident_signature
@@ -737,10 +816,7 @@ automation:
               - service: script.send_to_logbook
                 data:
                   topic: "UPS"
-                  message: >-
-                    {% set policy = state_attr('binary_sensor.infra_ups_problem', 'eaton_low_voltage_policy') | default({}, true) %}
-                    {{ 'Eaton low-voltage warning acknowledged after 24 hours with mains and fault guards confirmed; raw NUT warning remains available. UPS Repair cleared.'
-                       if policy.get('ignored', false) else 'All monitored UPS devices report healthy utility status; UPS Repair cleared.' }}
+                  message: "All monitored UPS devices report healthy utility status; UPS Repair cleared."
           - service: input_text.set_value
             target:
               entity_id: input_text.infra_ups_incident_signature
@@ -1471,7 +1547,7 @@ automation:
 
   - alias: "Infrastructure - Monthly HA Log Hygiene Review"
     id: infra_monthly_log_hygiene_review
-    description: "Ask Joanna monthly to review Home Assistant logs, create a public-safe GitHub issue with noisy entries, and send Telegram recommendations only."
+    description: "Ask Joanna monthly to review Home Assistant logs, create a public-safe GitHub issue with noisy entries, and return recommendations to the operator's Joanna inbox."
     mode: single
     trigger:
       - platform: time
@@ -1486,11 +1562,12 @@ automation:
         data:
           trigger_context: "{{ trigger_context }}"
           source: "home_assistant_automation.infra_monthly_log_hygiene_review"
-          summary: "Monthly Home Assistant log hygiene review with public-safe GitHub issue and Telegram follow-up"
+          entity_ids: []
+          summary: "Monthly Home Assistant log hygiene review with public-safe GitHub issue and a private Joanna summary"
           diagnostics: >-
             schedule=day_1@03:20:00,
             review_scope=available_home_assistant_logs,
-            desired_outputs=telegram_follow_up+public_safe_github_issue,
+            desired_outputs=joanna_inbox_summary+public_safe_github_issue,
             github_repo=CCOSTAN/Home-AssistantConfig,
             approval_required_before_changes=true
           request: >-
@@ -1503,13 +1580,97 @@ automation:
             files or integrations likely to change. Before publishing, redact or generalize all person
             names, family/member names, location names, addresses, GPS coordinates, zone labels, and
             device-tracker friendly names from log evidence; use counts, generic roles, and public repo
-            paths instead. Then send Carlo a concise Telegram summary with the top recommendations and
-            the GitHub issue number or link. Do not make any changes from this review. Wait for explicit
-            follow-up approval first.
+            paths instead. Return a concise summary with the top recommendations and the GitHub issue
+            number or link. The appliance saves the summary in the operator's Joanna inbox. Do not send
+            it separately. Make no changes beyond the issue without explicit approval.
       - service: script.send_to_logbook
         data:
           topic: "HOME ASSISTANT"
-          message: "Joanna monthly Home Assistant log hygiene review dispatched; Telegram summary and GitHub issue requested."
+          message: "Monthly Home Assistant log review requested with a private Joanna summary and a public-safe GitHub issue."
+
+  - alias: "Infrastructure LAN TLS Report"
+    id: infra_lan_tls_report
+    description: "Track private certificate renewal, deployment and listener checks without publishing endpoint details."
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret lan_tls_report_webhook
+        allowed_methods:
+          - POST
+        local_only: true
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.json is defined and trigger.json is mapping and
+             trigger.json.get('version') == 1 and trigger.json.get('problems') is sequence and
+             trigger.json.problems is not string and trigger.json.problems is not mapping and
+             trigger.json.problems | count <= 64 and
+             trigger.json.problems | select('match', '^[a-z0-9_-]{1,32}/(renewal|receipt|trust|deployment|expiry|dns|certificate|probe)$')
+             | list | count == trigger.json.problems | count }}
+    actions:
+      - condition: template
+        value_template: "{{ trigger is defined and trigger.platform == 'webhook' }}"
+      - if: >-
+          {% set rows = trigger.json.get('certificates', []) %}
+          {% set ns = namespace(valid=rows is sequence and rows is not string and rows is not mapping and 0 < rows | count <= 64) %}
+          {% if ns.valid %}
+            {% for row in rows %}
+              {% if row is not mapping or row.get('expires') is not integer or
+                    not 0 <= row.expires <= 253402300799 or
+                    row.get('service') is not string or not row.service is match('^[A-Za-z0-9 -]{1,48}$') or
+                    row.get('address') is not string or not row.address is match('^[A-Za-z0-9.-]{1,253}:[0-9]{1,5}$') or
+                    row.get('issues') is not sequence or row.issues is string or row.issues is mapping or row.issues | count > 8 or
+                    row.issues | select('match', '^[a-z]{1,16}$') | list | count != row.issues | count %}
+                {% set ns.valid = false %}
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+          {{ ns.valid }}
+        then:
+          - event: infra_lan_tls_checked
+            event_data:
+              certificates: "{{ trigger.json.certificates }}"
+      - action: repairs.remove
+        continue_on_error: true
+        data:
+          issue_id: infra_lan_tls_missing
+      - if: "{{ trigger.json.problems | count > 0 }}"
+        then:
+          - action: repairs.create
+            data:
+              issue_id: infra_lan_tls
+              title: "Check local HTTPS certificates"
+              description: >-
+                The independent monitor reported {{ trigger.json.problems | join(', ') }}.
+                Check renewal status, both DNS answers and the certificate served by each affected device.
+                If a deployment mismatch persists, check the automatic install on the affected device.
+              severity: warning
+              persistent: true
+        else:
+          - action: repairs.remove
+            continue_on_error: true
+            data:
+              issue_id: infra_lan_tls
+
+  - alias: "Infrastructure LAN TLS Reports Missing"
+    id: infra_lan_tls_missing
+    description: "Keep a missing report distinct from a failed TLS check."
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "17"
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ as_timestamp(now()) - as_timestamp(state_attr('automation.infrastructure_lan_tls_report', 'last_triggered'), 0) > 10800 }}
+    actions:
+      - action: repairs.create
+        data:
+          issue_id: infra_lan_tls_missing
+          title: "Local HTTPS monitoring is overdue"
+          description: "No valid report in three hours. Check the monitoring timer and delivery to Home Assistant."
+          severity: warning
+          persistent: true
 
   - alias: "Infrastructure - Cloudflare Alert Bridge"
     id: infra_cloudflare_alert_bridge
