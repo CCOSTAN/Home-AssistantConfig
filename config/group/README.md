@@ -18,7 +18,7 @@
 
 Logical groupings (doors, locks, media, motion, switches) that make automations and UI cards simpler.
 
-`group.outdoor_seasonal` includes the XMAS Outdoor 2 outlet alongside the other seasonal switches. All members follow the existing sunset routine (15 minutes before sunset plus its random 1-19 minute delay), turn off with Good Night when its existing conditions allow, and share the sunrise shutdown fallback. Add seasonal outlets to this group so those routines stay in sync without separate schedules.
+`group.outdoor_seasonal` includes the XMAS Outdoor 2 outlet and the living room outlet that powers the Christmas tree. On grid power, these switches turn on together around sunset (15 minutes before sunset plus a random 1-19 minute delay), even when the family is away. Good Night turns the group off at bedtime when its conditions allow, and the sunrise routine provides a backup shutoff. Add seasonal outlets to this group so those routines stay in sync without separate schedules.
 
 ### Quick navigation
 - [Repo overview](../../README.md) | [Config index](../README.md) | [Packages](../packages) | [Automations](../automation)

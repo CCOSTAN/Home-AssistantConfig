@@ -27,7 +27,7 @@ Meta automations that keep Home Assistant healthy�watchdogs, diagnostics, and 
 | File | Why it matters |
 | --- | --- |
 | [`watchdog_light.yaml`](watchdog_light.yaml) | Detects flapping entities and nudges them back. |
-| [`trigger_dump.yaml`](trigger_dump.yaml) | Debug helper that logs trigger payloads for troubleshooting. |
+| [`trigger_dump.yaml`](trigger_dump.yaml) | Logs feedreader events and publishes the event payload to MQTT for debugging. The Spook walkthrough shows why I removed state-only labels from the event template. [![Watch on YouTube](https://img.shields.io/badge/Watch-YouTube-FF0000?logo=youtube&logoColor=white)](https://youtu.be/i19lOFvRDiY) [![Read the guide](https://img.shields.io/badge/vCloudInfo-Written%20guide-21759B?logo=wordpress&logoColor=white)](https://www.vcloudinfo.com/2026/12/spook-6-home-assistant-xray-ai-tools.html) |
 | [`CucKoo_Clock.yaml`](CucKoo_Clock.yaml) | Hourly and half-hour chimes with seasonal sound packs. Guest mode keeps chimes running around the clock; otherwise the family-home and 09:00-22:00 limits apply. |
 | [`door_chime.yaml`](door_chime.yaml) | Door open/close tones play in the living room or on the bedroom tablet when Bed Mode is active. |
 

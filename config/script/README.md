@@ -35,7 +35,8 @@ Reusable scripts that other automations call for notifications, lighting, safety
 | [`joanna_dispatch.yaml`](joanna_dispatch.yaml) | Shared AGENT engineer dispatch contract that routes HA-detected issues into Joanna/BearClaw remediation. |
 | [`speech_engine.yaml`](speech_engine.yaml) | TTS/announcement orchestration with templated speech; speech processing can bypass LLM rewriting for exact messages and also routes garage/office Echo announcements. |
 | [`verify_rain_at_house.yaml`](verify_rain_at_house.yaml) | Conservative rain corroboration through the existing OpenAI AI Task and current exterior camera images. Returns a decision without controlling devices; requires usable recent Frigate camera reports, high-confidence visible rain or broadly wet exposed concrete, and inactive irrigation. Errors and uncertainty deny optional rain lighting. |
-| [`monthly_color_scene.yaml`](monthly_color_scene.yaml) | Seasonal lighting dispatcher that follows `sensor.holiday_lighting_scene`. |
+| [`monthly_color_scene.yaml`](monthly_color_scene.yaml) | Seasonal lighting dispatcher that follows `sensor.holiday_lighting_scene`. The front entry routine can supply a scene transition. |
+| [`front_door_foyer_lighting.yaml`](front_door_foyer_lighting.yaml) | Lights the indoor foyer at 50% and fades to off over five minutes once the wired front contact reports closed. Reopening restarts the sequence. |
 | [`interior_off.yaml`](interior_off.yaml) | Shuts down interior lights, switches and TVs. The bedtime caller preserves media power while either amp source is active or its state is uncertain. |
 | [`lighting_all_off.yaml`](lighting_all_off.yaml) | Shared Home/Mobile lights-only shutdown with an explicit lamp-switch allowlist; uses the same scope as On Now. |
 

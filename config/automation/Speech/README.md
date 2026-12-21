@@ -26,11 +26,16 @@ Speech-first automations: contextual announcements, stats briefings, guest mode 
 ### Featured files to browse
 | File | Why it matters |
 | --- | --- |
-| [`announcements.yaml`](announcements.yaml) | Family and tracked Life360 arrival greetings plus daily/occasional broadcast messages. |
-| [`home_stats.yaml`](home_stats.yaml) | Voice summary of house status and interesting stats. |
+| [`announcements.yaml`](announcements.yaml) | Collects family and tracked Life360 arrivals, including direct returns from driving. |
+| [`home_stats.yaml`](home_stats.yaml) | Delivers one welcome per group after entry, plus on-demand house briefings. |
 | [`garbage_day_garage.yaml`](garbage_day_garage.yaml) | Camera verification gates the existing garage-open reminders for taking bins out and bringing them back on pickup days. Each bin drops from the message once verified in place; completed work stops repeats. Existing triggers, repeat timing, Carlo phone snoozes, and low-tire reminders remain. [Watch smarter garbage reminders](https://youtu.be/zcCrtwcw-S4) [Garbage reminders blog](https://www.vcloudinfo.com/2026/10/home-assistant-frigate-garbage-bin-reminders.html) |
 | [`guest_mode.yaml`](guest_mode.yaml) | Adjust announcements and behaviors while guests are over. |
 | [`High_Wind_Speed_Check.yaml`](High_Wind_Speed_Check.yaml) | Tier 30/40/60 mph alerts and include any open garage doors in one warning path. |
+
+### Arrival announcements
+The first arrival starts a five-minute wait. The front door or interior garage door must open after arrival and stay closed for 12 seconds after it shuts. Everyone who checks in before that confirmation shares one welcome. Late phone updates join the same group for another 90 seconds without starting a second announcement. A door cycle alone never starts a welcome.
+
+The first family return to an empty house gets the full briefing, including recorded doorstep visits. Later arrivals get a short greeting. If entry is unconfirmed, only a first return with an outstanding reminder can generate speech, without a greeting. Manual Home Stats requests keep their overhead garage door wait and omit the visit count. All requests go through the usual speech and quiet-hours checks.
 
 ### Tips
 - Pairs with `script/speech_engine.yaml` and `custom_templates/briefing.jinja` for reusable phrasing.
