@@ -11,7 +11,7 @@
 # Notes: Night-before reminder fires at 5:30 PM; garage reminders fire on door open the day before delivery.
 # Notes: Clear button sets delivery date to yesterday to disable reminders.
 # Notes: Date helper changes are logged to Activity feed with source context.
-# Notes: Active (today/future) date changes also send a Telegram confirmation.
+# Notes: Active (today/future) date changes also send a private Joanna confirmation.
 ######################################################################
 
 input_datetime:
@@ -190,8 +190,9 @@ automation:
                 value_template: >-
                   {{ as_datetime(trigger.to_state.state).date() >= now().date() }}
             sequence:
-              - service: script.joanna_send_telegram
+              - action: script.joanna_notify
                 data:
+                  user: carlo
                   message: >-
                     Home Assistant update: water delivery date is now {{ updated_date }}
                     (was {{ previous_date }}).

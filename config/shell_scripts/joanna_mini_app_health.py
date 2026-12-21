@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only Mini App origin/edge probe; no Telegram token or personal data.
+"""Check the Joanna web app at both hops without a session or personal data.
 
 Private settings: local secrets provide separate origin_url and public_url values
 (both ending in /miniapp/). Uses only Python's standard library.
@@ -42,11 +42,11 @@ def check(url, kind, timeout=5):
             return f"http_{status}_expected_{expected}"
         if kind == "auth":
             payload = json.loads(body) if content_type == "application/json" else None
-            return "ok" if isinstance(payload, dict) and payload.get("ok") is False and payload.get("error") == "open_from_telegram" else "unexpected_auth_response"
+            return "ok" if isinstance(payload, dict) and payload.get("ok") is False and payload.get("error") == "unlock_joanna" else "unexpected_auth_response"
         types = {"html": {"text/html"}, "js": {"text/javascript", "application/javascript"}, "css": {"text/css"}}
         if content_type not in types[kind] or not body.strip():
             return "unexpected_content"
-        if kind == "html" and not all(part in body for part in (b"/miniapp/app.js", b"/miniapp/app.css")):
+        if kind == "html" and not all(part in body for part in (b'src="./pilot.js', b'href="./pilot.css')):
             return "unexpected_app_page"
         return "ok"
     except (OSError, ValueError, urllib.error.URLError):
@@ -62,7 +62,12 @@ def probe(settings):
         if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("Invalid probe URL")
         base = base.rstrip("/") + "/"
-        for kind, path in (("html", ""), ("js", "app.js"), ("css", "app.css"), ("auth", "api/home")):
+        for kind, path in (
+            ("html", "joanna/"),
+            ("js", "joanna/pilot.js"),
+            ("css", "joanna/pilot.css"),
+            ("auth", "api/pilot/app/home"),
+        ):
             checks.append((f"{lane}_{kind}", base + path, kind))
     with ThreadPoolExecutor(max_workers=len(checks)) as pool:
         values = list(pool.map(lambda item: check(item[1], item[2]), checks))

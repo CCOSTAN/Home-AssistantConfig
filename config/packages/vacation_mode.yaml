@@ -4,6 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Vacation Mode - house-sitter arrival, analytics, and security checks.
+# Related Issue: 2136
 # Related Issue: 1773
 #  Detects long absences, tracks sitter visits, and delivers vacation-specific reminders.
 # -------------------------------------------------------------------
@@ -168,8 +169,8 @@ script:
             {{ ns.items | join('; ') if ns.items | count > 0 else 'none' }}
           security_issues: >-
             {% set ns = namespace(items=[]) %}
-            {% if states('lock.front_door') != 'locked' %}
-              {% set ns.items = ns.items + ['front door ' ~ states('lock.front_door')] %}
+            {% if states('lock.front_door_control') != 'locked' %}
+              {% set ns.items = ns.items + ['front door ' ~ states('lock.front_door_control')] %}
             {% endif %}
             {% if states('group.locks') != 'locked' %}
               {% set ns.items = ns.items + ['locks ' ~ states('group.locks')] %}
@@ -279,7 +280,7 @@ script:
             infra={{ infra_issues }};
             sitter={{ sitter_summary | trim }};
             climate={{ climate_summary | trim }};
-            entities=binary_sensor.powerwall_grid_status,sensor.powerwall_charge,group.locks,lock.front_door,group.garage_doors,group.entry_points,input_boolean.house_sitter_present,sensor.vacation_house_sitter_analytics,sensor.phyn_water_flowing,valve.phyn_shutoff_valve,binary_sensor.refrigerator_door_open,sensor.refrigerator_fridge_temp,sensor.refrigerator_freezer_temp,binary_sensor.front_door_packages_present,binary_sensor.mqtt_broker_problem,binary_sensor.infra_nebula_sync_degraded,binary_sensor.infra_pihole_iot_dns_degraded,input_boolean.infra_duplicati_backup_repair_active
+            entities=binary_sensor.powerwall_grid_status,sensor.powerwall_charge,group.locks,lock.front_door_control,group.garage_doors,group.entry_points,input_boolean.house_sitter_present,sensor.vacation_house_sitter_analytics,sensor.phyn_water_flowing,valve.phyn_shutoff_valve,binary_sensor.refrigerator_door_open,sensor.refrigerator_fridge_temp,sensor.refrigerator_freezer_temp,binary_sensor.front_door_packages_present,binary_sensor.mqtt_broker_problem,binary_sensor.infra_nebula_sync_degraded,binary_sensor.infra_pihole_iot_dns_degraded,input_boolean.infra_duplicati_backup_repair_active
 
       - service: script.notify_engine
         data:
@@ -1082,7 +1083,7 @@ automation:
       - variables:
           visit_count: "{{ states('sensor.vacation_house_sitter_visit_count') | int(0) }}"
           visit_minutes: "{{ state_attr('sensor.vacation_house_sitter_analytics', 'last_visit_minutes') | float(0) }}"
-          front_door_issue: "{{ '' if is_state('lock.front_door', 'locked') else 'front door is ' ~ states('lock.front_door') }}"
+          front_door_issue: "{{ '' if is_state('lock.front_door_control', 'locked') else 'front door is ' ~ states('lock.front_door_control') }}"
           garage_issue: "{{ 'a garage door is open' if is_state('group.garage_doors', 'open') else '' }}"
           entry_issue: "{{ 'an entry point is still open' if is_state('group.entry_points', 'on') else '' }}"
           issue_count: >-
@@ -1098,7 +1099,7 @@ automation:
             Vacation house check after a sitter visit found: {{ unsecured_message }}.
             Visit count this vacation: {{ visit_count }}.
             Last visit duration: {{ visit_minutes | round(1) }} minutes.
-            Front door state: {{ states('lock.front_door') }}.
+            Front door state: {{ states('lock.front_door_control') }}.
             Garage state: {{ states('group.garage_doors') }}.
             Entry points state: {{ states('group.entry_points') }}.
 
@@ -1118,8 +1119,9 @@ automation:
                   group: information
                   level: critical
 
-              - service: script.joanna_send_telegram
+              - action: script.joanna_notify
                 data:
+                  user: carlo
                   message: "{{ joanna_message }}"
 
               - service: script.send_to_logbook
@@ -1195,8 +1197,9 @@ automation:
           action2: "SNOOZE_SITTER_MISSED_VISIT_3D"
           icon2: "sfsymbols:calendar"
 
-      - service: script.joanna_send_telegram
+      - action: script.joanna_notify
         data:
+          user: carlo
           message: "{{ alert_message }}"
 
       - service: script.send_to_logbook

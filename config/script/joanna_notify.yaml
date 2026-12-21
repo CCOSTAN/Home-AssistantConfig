@@ -1,0 +1,45 @@
+######################################################################
+# @CCOSTAN - Follow Me on X
+# For more info visit https://www.vcloudinfo.com/click-here
+# Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
+# -------------------------------------------------------------------
+# Joanna Notify - Deliver one private Home Assistant notice
+#  Check the saved receipt without retrying through a different channel.
+# -------------------------------------------------------------------
+# Notes: The appliance owns account mapping, enrollment and push delivery.
+######################################################################
+
+joanna_notify:
+  alias: Joanna Notify
+  description: Save a notice in the selected user's private Joanna inbox.
+  mode: queued
+  fields:
+    user:
+      description: Enrolled Joanna account.
+      required: true
+      selector:
+        text:
+    message:
+      description: Private message to send.
+      required: true
+      selector:
+        text:
+          multiline: true
+  sequence:
+    - action: rest_command.bearclaw_joanna_notify
+      continue_on_error: true
+      data:
+        user: "{{ user }}"
+        message: "{{ message }}"
+      response_variable: receipt
+    - if: >-
+        {% set result = receipt | default({}, true) %}
+        {% set body = result.get('content') %}
+        {{ not (result.get('status') == 200 and body is mapping and body.get('ok') == true
+                and body.get('channel') == 'pilot' and body.get('messageId')) }}
+      then:
+        - action: script.send_to_logbook
+          continue_on_error: true
+          data:
+            topic: JOANNA
+            message: Private inbox delivery could not be confirmed. Check Joanna notification history.
