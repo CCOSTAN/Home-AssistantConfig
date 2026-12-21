@@ -54,9 +54,15 @@
       entity_id:
         - light.S1
         - light.S4
-        - light.foyer
         - light.fridge
         - light.main_slider
         - light.M1_front_right
+    - if:
+        - condition: template
+          value_template: "{{ not is_state('script.front_door_foyer_lighting', 'on') }}"
+      then:
+        - action: light.turn_off
+          target:
+            entity_id: light.foyer
 
 

@@ -4,6 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Sunset Trigger - evening lighting kickoff
+# Related Issue: 2136
 #  Turns on evening accents; speaks only for package or security exceptions.
 # -------------------------------------------------------------------
 # Notes: Normal sunset lighting is silent. Speech is reserved for an actionable
@@ -50,7 +51,7 @@
               value_template: >-
                 {{
                   is_state('binary_sensor.front_door_packages_present', 'on')
-                  or is_state('lock.front_door', 'unlocked')
+                  or is_state('lock.front_door_control', 'unlocked')
                   or is_state('group.entry_points', 'on')
                   or is_state('cover.large_garage_door', 'open')
                   or is_state('cover.small_garage_door', 'open')

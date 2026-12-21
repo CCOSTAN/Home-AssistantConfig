@@ -5,7 +5,10 @@
 # -------------------------------------------------------------------
 # Trigger Dump - Log feedreader events to Activity feed
 # Related Issue: 1550
-#  Writes a Logbook entry and publishes payload to MQTT for debugging.
+# Spook 6 walkthrough: https://youtu.be/i19lOFvRDiY
+# Written guide: https://www.vcloudinfo.com/2026/12/spook-6-home-assistant-xray-ai-tools.html
+#  Writes a Logbook entry and publishes the feedreader event to MQTT.
+# Notes: Keep the payload event-only. State trigger labels look like entity IDs to Spook.
 # -------------------------------------------------------------------
 ######################################################################
 
@@ -23,60 +26,6 @@
         data:
           topic: '/dump/{{ trigger.platform }}'
           retain: false
-          payload: >-
-            {%- macro dumpState(statePrefix, stateObj) -%}
-              {{statePrefix ~ ": "}} {{- stateObj.state }}{{- "\n" -}}
-              {{statePrefix ~ ".entity_id: "}} {{- stateObj.entity_id }}{{- "\n" -}}
-              {{statePrefix ~ ".domain: "}} {{- stateObj.domain }}{{- "\n" -}}
-              {{statePrefix ~ ".object_id: "}} {{- stateObj.object_id }}{{- "\n" -}}
-              {{statePrefix ~ ".name: "}} {{- stateObj.name }}{{- "\n" -}}
-              {{statePrefix ~ ".last_updated: "}} {{- stateObj.last_updated }}{{- "\n" -}}
-              {{statePrefix ~ ".last_changed: "}} {{- stateObj.last_changed }}{{- "\n" -}}
-              {%- for attrib in stateObj.attributes | sort() %}
-                {%- if attrib is defined -%}
-                {{- statePrefix ~ ".attributes." ~ attrib ~ ": " -}} {{- stateObj.attributes[attrib] -}}
-                {{- "\n" -}}
-                {%- endif -%}
-              {%- endfor -%}
-            {%- endmacro -%}
-
-            {% set p = trigger.platform %}
-            {{"trigger.platform: "}} {{ p }}{{- "\n" -}}
-
-            {%- if p == "mqtt" -%}
-            {{"trigger.topic: "}} {{ trigger.topic }}{{- "\n" -}}
-            {{"trigger.payload: "}} {{ trigger.payload }}{{- "\n" -}}
-            {{"trigger.payload_json: "}} {{ trigger.payload_json }}{{- "\n" -}}
-            {{"trigger.qos: "}} {{ trigger.qos }}{{- "\n" -}}
-            {%- endif -%}
-
-            {%- if p == "event" or p == "sun" or p == "zone" -%}
+          payload: |-
+            {{"trigger.platform: "}} {{ trigger.platform }}{{- "\n" -}}
             {{"trigger.event: "}} {{ trigger.event }}{{- "\n" -}}
-            {%- endif -%}
-
-            {%- if p == "numeric_state" -%}
-            {{"trigger.above: "}} {{ trigger.above }}{{- "\n" -}}
-            {{"trigger.below: "}} {{trigger.below }}{{- "\n" -}}
-            {%- endif -%}
-
-            {%- if p == "state" -%}
-            {{"trigger.for: "}} {{ trigger.for }}{{- "\n" -}}
-            {%- endif -%}
-
-            {%- if p == "time" -%}
-            {{"trigger.now: "}} {{ trigger.now }}{{- "\n" -}}
-            {%- endif -%}
-
-            {%- if p == "zone" -%}
-            {{"trigger.zone: "}} {{ trigger.zone }}{{- "\n" -}}
-            {%- endif -%}
-
-            {%- if p == "state" or p == "numeric_state" or p == "template" or p == "zone" -%}
-            {{"trigger.entity_id: "}} {{ trigger.entity_id }}{{- "\n" -}}{{- "\n" -}}
-            {{"trigger.from_state: "}} {{- "\n" -}}
-            -------------------{{- "\n" -}}
-            {{ dumpState("trigger.from_state", trigger.from_state) }} {{- "\n" -}}
-            trigger.to_state:{{- "\n" -}}
-            -----------------{{- "\n" -}}
-            {{ dumpState("trigger.to_state", trigger.to_state) }}
-            {%- endif -%}

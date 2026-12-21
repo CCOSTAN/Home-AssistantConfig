@@ -4,6 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Shut it all down.  No one is here - Home Assistant automation behavior.
+# Related Issue: 2136
 #  Defines the Shut it all down.  No one is here triggers, conditions, and actions.
 # -------------------------------------------------------------------
 ######################################################################
@@ -36,8 +37,10 @@
       state: 'off'
 
   action:
-    - service: lock.lock
-      entity_id: lock.front_door
+    - action: lock.lock
+      continue_on_error: true
+      target:
+        entity_id: lock.front_door_control
 
     - service: script.interior_off
     - service: switch.turn_off

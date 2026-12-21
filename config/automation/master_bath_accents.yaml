@@ -3,13 +3,13 @@
 # For more info visit https://www.vcloudinfo.com/click-here
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
-# When we get out of bed at night, turn on the accent lights in the bathroom - and then turn off the lights when we are back in bed.
-#  Defines the When we get out of bed at night, turn on the accent lights in the bathroom triggers, conditions, and actions.
+# Master bathroom accents - evening lights and overnight trips
+#  Use both accents at sunset or arrival and just the first on a bed exit.
 # -------------------------------------------------------------------
-# Notes: Also turn on the lights sunset comes. (but only if we are home)
-# Notes: Bed exits require on -> off; sensor recovery cannot start the nightlight.
-# Notes: connected to [Etekcity Outlets](https://amzn.to/2efNoBP)
-# Notes: [433Mhz Transmitter and receiver](https://amzn.to/2dceNY2)
+# Notes: Only a confirmed bed exit starts the nightlight.
+#        Missing bed readings must never count as occupancy.
+#        Legacy hardware: [Etekcity Outlets](https://amzn.to/2efNoBP)
+#        [433Mhz Transmitter and receiver](https://amzn.to/2dceNY2)
 ######################################################################
 - alias: Bedtime Accent Light
   id: 08fe7b86-7610-420a-8f4c-7adb86618900
@@ -22,6 +22,7 @@
         - binary_sensor.sleepnumber_carlo_stacey_is_in_bed
       from: 'on'
       to: 'off'
+      id: bed_exit
     - platform: state
       entity_id: sun.sun
       to: 'below_horizon'
@@ -40,17 +41,28 @@
       state: 'home'
 
   action:
-    - service: switch.turn_on
-      entity_id: switch.master_bathroom_accent_1
-    - wait_template: >-
+    - if:
+        - condition: trigger
+          id: bed_exit
+      then:
+        - action: switch.turn_on
+          target:
+            entity_id: switch.master_bathroom_accent_1
+      else:
+        - action: switch.turn_on
+          target:
+            entity_id: group.master_bathroom_accents
+    - alias: Wait until each person is in bed or away
+      wait_template: >-
         {{
-          (not is_state('binary_sensor.sleepnumber_carlo_stacey_is_in_bed', 'off')
+          (is_state('binary_sensor.sleepnumber_carlo_stacey_is_in_bed', 'on')
            or is_state('person.stacey', 'not_home'))
           and
-          (not is_state('binary_sensor.sleepnumber_carlo_carlo_is_in_bed', 'off')
+          (is_state('binary_sensor.sleepnumber_carlo_carlo_is_in_bed', 'on')
            or is_state('person.carlo', 'not_home'))
         }}
       timeout: "12:00:00"
       continue_on_timeout: false
-    - service: switch.turn_off
-      entity_id: group.master_bathroom_accents
+    - action: switch.turn_off
+      target:
+        entity_id: group.master_bathroom_accents

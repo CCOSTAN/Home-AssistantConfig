@@ -10,13 +10,14 @@
 # - Blog: https://www.vcloudinfo.com/2026/04/home-assistant-wake-on-lan-workday-pc-automation.html
 # Notes: Sleep Number nighttime lock/monitor-sleep logic lives in
 #        config/packages/sleepiq.yaml.
+#        Arrival restores the lamp if the PC stayed unlocked while away.
 # Notes: Wake on LAN button entity is managed through the HA UI
 #        integration and is pressed here from YAML automation.
 ######################################################################
 automation:
   - alias: "Office Lamp - Follow CARLO-HOMEPC Session"
     id: 7b3f9e14-55b1-44aa-a6eb-2e0873a4c2bb
-    mode: single
+    mode: restart
     trigger:
       - platform: state
         entity_id: sensor.carlo_homepc_carlo_homepc_sessionstate
@@ -26,6 +27,11 @@ automation:
         entity_id: sensor.carlo_homepc_carlo_homepc_sessionstate
         to: 'Unlocked'
         id: unlocked
+      - platform: state
+        entity_id: person.carlo
+        not_from: ['unknown', 'unavailable']
+        to: 'home'
+        id: arrived
     action:
       - choose:
           - conditions:
@@ -37,7 +43,10 @@ automation:
                   entity_id: switch.office_lamp_switch
           - conditions:
               - condition: trigger
-                id: unlocked
+                id: [unlocked, arrived]
+              - condition: state
+                entity_id: sensor.carlo_homepc_carlo_homepc_sessionstate
+                state: 'Unlocked'
             sequence:
               - service: switch.turn_on
                 target:

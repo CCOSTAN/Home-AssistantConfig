@@ -4,6 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Garadget Garage Doors - MQTT cover control and monitoring
+# Related Issue: 2136
 # Related Issue: 1773, 1996, 2005, 2055
 #  Open/close commands, status polling, and notifications.
 # -------------------------------------------------------------------
@@ -448,6 +449,12 @@ automation:
           {{ trigger.to_state.state == 'home' or not is_state(trigger.entity_id, 'not_home') }}
         timeout: "00:01:00"
         continue_on_timeout: false
+      # The first driver's arrival can trigger before the family group updates.
+      - alias: Wait for family presence to catch up
+        wait_template: >-
+          {{ is_state('group.family', 'home') or not is_state(trigger.entity_id, 'home') }}
+        timeout: "00:00:05"
+        continue_on_timeout: false
       - alias: Confirm this driver is home
         condition: template
         value_template: "{{ is_state(trigger.entity_id, 'home') }}"
@@ -524,8 +531,9 @@ automation:
       event_data:
         action: UNLOCK_FRONT_DOOR
     action:
-      - service: lock.unlock
-        entity_id: lock.front_door
+      - action: lock.unlock
+        target:
+          entity_id: lock.front_door_control
 
   ######################################################################
   ##  Auto-unlock front door when Paige or Justin arrive from driving
@@ -543,14 +551,28 @@ automation:
     variables:
       arriving_person: >-
         {{ (trigger.to_state.name | replace('Life360 ', '')).split(' ')[0] }}
+      # Evaluate the guard and send the command to the very same lock.
+      arrival_lock: >-
+        {% from 'front_door.jinja' import front_door_source %}
+        {{ front_door_source() }}
     condition:
-      - condition: state
-        entity_id: lock.front_door
-        state: 'locked'
+      - condition: template
+        value_template: >-
+          {{ is_state(arrival_lock, 'locked') and
+             (arrival_lock == 'lock.front_door' or
+              (arrival_lock == 'lock.front_door_2' and is_state('binary_sensor.mcu1_gpio5', 'off'))) }}
     action:
-      - service: lock.unlock
+      - action: lock.unlock
         target:
-          entity_id: lock.front_door
+          entity_id: "{{ arrival_lock }}"
+      - if:
+          - condition: template
+            value_template: "{{ arrival_lock == 'lock.front_door_2' }}"
+        then:
+          # Yale can report unlocked briefly before the motor finishes.
+          - delay: "00:00:02"
+      - condition: template
+        value_template: "{{ arrival_lock != 'lock.front_door_2' or is_state(arrival_lock, 'unlocked') }}"
       - service: script.notify_engine
         data:
           title: "Front door auto-unlocked"

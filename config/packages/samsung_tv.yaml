@@ -4,9 +4,12 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Living Room TV - Native Roku Raven dashboard
+# Related Issue: 2140
 # Related Issue: 2030
 # Video: https://youtu.be/6KpJituYqSg
 # Blog: https://www.vcloudinfo.com/2026/11/roku-home-assistant-dashboard-raven.html
+# Camera alerts video: https://youtu.be/NNLr6tX09AE
+# Camera alerts guide: https://www.vcloudinfo.com/2026/12/home-assistant-samsung-tv-camera-popups.html
 #  Launch after two minutes on Roku Home while the TV and Raven are on.
 # -------------------------------------------------------------------
 # Notes: Never switches Samsung inputs or sends Samsung Exit.
@@ -25,6 +28,9 @@
 # Notes: TV-off is normal and remains outside always-on kiosk health alerts.
 # Notes: While Roku streams, Samstream shows one-minute local corner previews, including in guest mode.
 # Notes: Garage and doorstep honor their existing alert snoozes.
+# Notes: Samstream checks the background notifier on TV wake and before overlays.
+# Notes: A Roku app change, including leaving Raven, uses the same check button.
+# Notes: Recovery needs the TV developer host set to Home Assistant.
 # Notes: Doorbell video uses a portrait box. Windows and sliders show a 30-second bottom banner.
 ######################################################################
 
@@ -124,10 +130,12 @@ automation:
                         state: home
                         for:
                           minutes: 30
-      - condition: state
+      - &raven_enabled
+        condition: state
         entity_id: input_boolean.haven
         state: 'on'
-      - condition: state
+      - &raven_exit_idle
+        condition: state
         entity_id: timer.roku_haven_manual_exit
         state: idle
     actions:
@@ -157,14 +165,10 @@ automation:
       - condition: state
         entity_id: group.family
         state: home
-      - condition: state
-        entity_id: input_boolean.haven
-        state: 'on'
+      - *raven_enabled
       - condition: or
         conditions:
-          - condition: state
-            entity_id: timer.roku_haven_manual_exit
-            state: idle
+          - *raven_exit_idle
           # Roku Home can exit an already running Raven and start the pause itself.
           - condition: template
             value_template: >-
@@ -194,9 +198,8 @@ automation:
         event_data:
           entity_id: timer.roku_haven_manual_exit
     conditions:
-      - condition: state
-        entity_id: input_boolean.haven
-        state: 'on'
+      - condition: and
+        conditions: [*raven_enabled, *raven_exit_idle]
       - condition: state
         entity_id: media_player.samsung_q70_series_65
         state: 'on'
@@ -207,9 +210,6 @@ automation:
         state: '562859'
         for:
           minutes: 2
-      - condition: state
-        entity_id: timer.roku_haven_manual_exit
-        state: idle
     actions:
       - action: rest_command.roku_haven_launch_when_idle
 
@@ -263,6 +263,26 @@ automation:
       - action: input_boolean.turn_on
         target:
           entity_id: input_boolean.haven
+
+  - id: living_room_tv_check_notifier_on_roku_app_change
+    alias: Living Room TV - Check notifier on Roku app change
+    description: Check the Samsung overlay after exiting Raven or opening a Roku app.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: sensor.living_room_ultra_active_app_id
+        not_to: [dev, unknown, unavailable]
+        for:
+          seconds: 2
+    conditions:
+      - condition: media_player.is_on
+        target:
+          entity_id: media_player.samsung_q70_series_65
+    actions:
+      - action: button.press
+        target:
+          entity_id: button.tv_samsung_q70_series_65_check_notifier
 
   - id: living_room_tv_camera_alerts
     alias: Living Room TV - Camera Alerts During Roku Playback
@@ -337,7 +357,6 @@ automation:
       - condition: trigger
         id: [garage, driveway, front_door]
       - action: samstream.play_stream
-        continue_on_error: true
         target:
           entity_id: media_player.tv_samsung_q70_series_65_2
         data:
@@ -361,7 +380,7 @@ automation:
           - binary_sensor.mcu1_gpio4   # Paige Window
           - binary_sensor.mcu1_gpio10  # Dining Room Windows
           - binary_sensor.mcu1_gpio13  # Front Den Windows
-          - binary_sensor.mcu1_gpio14  # Office Window
+          # - binary_sensor.mcu1_gpio14  # Restore after Office Window repair, see alarm.yaml
           - binary_sensor.mcu2_gpio4   # Dinette Windows
           - binary_sensor.mcu2_gpio9   # Master Slider
           - binary_sensor.mcu2_gpio10  # Master Bathroom Window

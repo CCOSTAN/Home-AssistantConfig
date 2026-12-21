@@ -9,6 +9,7 @@
 # Notes: SleepIQ recovery from `unavailable` is not treated as a bed entry;
 #        amp wake-up requires both bed sensors to report explicit `off`.
 #        Bedtime shutdown leaves active or unconfirmed amp playback alone.
+#        The first bed entry leaves the bathroom lights for anyone still up.
 #        The landscape package owns the delayed front outlet shutoff.
 ######################################################################
 
@@ -29,15 +30,18 @@
       to: 'on'
 
   condition:
-    - condition: state
-      entity_id: sun.sun
-      state: 'below_horizon'
-    - condition: time
-      after: "15:00:00"
-      before: "04:00:00"
-    - condition: state
-      entity_id: input_boolean.guest_mode
-      state: 'off'
+    - alias: Allow whole-house shutdown only at night with guest mode off
+      condition: and
+      conditions:
+        - condition: state
+          entity_id: sun.sun
+          state: 'below_horizon'
+        - condition: time
+          after: "15:00:00"
+          before: "04:00:00"
+        - condition: state
+          entity_id: input_boolean.guest_mode
+          state: 'off'
 
     - condition: or
       conditions:
@@ -114,7 +118,6 @@
                 - switch.kitchen_accent_2
                 - switch.office_accent
                 - light.outdoor_bathroom
-                - group.master_bathroom_accents
                 - switch.alarm_panel_1_motion_detection 
           - service: number.set_value
             target:

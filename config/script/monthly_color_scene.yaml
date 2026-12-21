@@ -11,7 +11,7 @@
 # Notes: https://www.vcloudinfo.com/2017/08/diy-outdoor-smart-home-led-strips.html
 # Notes: https://www.vcloudinfo.com/2019/02/breaking-down-the-flag-sensor-in-home-assistant.html
 # Notes: Script to turn on scene for the appropriate month for the front of the house but only when the sun is down
-# Notes: - service: script.monthly_color_scene
+# Notes: Pass transition_seconds when returning from the bright front entry scene.
 # Notes: scenes should be named month_[01-12]_colors (month_06_colors)
 # Notes: Color help - http://www.esbnyc.com/explore/tower-lights/calendar
 # Notes: Active mode is inspectable at sensor.holiday_lighting_mode.
@@ -23,7 +23,8 @@ monthly_color_scene:
       state: 'below_horizon'
 
     - service: scene.turn_on
-      data:
-        entity_id: >-
-          {%- set scene = states('sensor.holiday_lighting_scene') | trim -%}
-          {{ scene if scene[:12] == 'scene.month_' else 'scene.month_standard_colors' }}
+      data: >-
+        {% set current = states('sensor.holiday_lighting_scene') | trim %}
+        {% set scene = current if current[:12] == 'scene.month_' else 'scene.month_standard_colors' %}
+        {% set target = {'entity_id': scene} %}
+        {{ dict(target, transition=transition_seconds) if transition_seconds is defined else target }}

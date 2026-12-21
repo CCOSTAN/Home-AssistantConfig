@@ -18,7 +18,11 @@
       to: 'on'
       for: '00:20:00'
 
-#Turn it off!
+  condition:
+    - condition: template
+      value_template: >-
+        {{ trigger.entity_id != 'light.foyer'
+           or not is_state('script.front_door_foyer_lighting', 'on') }}
   action:
     - service: homeassistant.turn_off
       data:

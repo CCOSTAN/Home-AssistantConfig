@@ -5,7 +5,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Speech Briefing Macros - TTS prompt helpers for daily briefings
-# Related Issue: 1834
+# Related Issue: 1834, 2136
 # Video: https://youtu.be/Gjk7z34Qe_4
 # Blog: https://www.vcloudinfo.com/2026/07/home-assistant-air-quality-airly-pirate-weather.html
 #  Generates macro prompts for weather, reminders, and AI-driven speech routines.
@@ -23,6 +23,7 @@
 #  place name, neighborhood, city, then last named place.
 # Notes: Previous broadcast text is stale context only; current sensor data
 #  stays authoritative for entry point and action wording.
+# Notes: Office Window speech follows its repair exclusion from group.entry_points.
 # Notes: Weather context is included during the useful daytime window, when
 #  requested, or when safety thresholds make it relevant.
 # Notes: Household context macros stay quiet unless current state adds action
@@ -136,10 +137,11 @@
   {% if door_open %}The fridge door is currently open.{% endif %}
 {%- endmacro -%}
 
-{%- macro window_check() -%}
+{%- macro window_check(excluded_entry_points) -%}
   {% set open_entries = states.binary_sensor
     | selectattr('state', 'eq', 'on')
     | selectattr('attributes.device_class', 'eq', 'opening')
+    | rejectattr('entity_id', 'in', excluded_entry_points)
     | map(attribute='attributes.friendly_name')
     | list %}
   {% set entry_count = open_entries | length %}
@@ -149,18 +151,10 @@
 {%- endmacro -%}
 
 {%- macro lock_check() -%}
-{% if not is_state('group.locks', 'locked') -%}
-    The
-    {%- for state in states.lock -%}
-    {%- endfor %}
-    {% for group in states.lock|groupby('state') -%}
-    {%- for entity in group.list  if entity.state == 'unlocked' -%}
-        {{ ' and' if loop.last and not loop.first }}
-        {{ entity.attributes.friendly_name }}
-    {%- endfor -%}
-    {%- endfor %}
-    needs to be locked.
-{%- endif -%}
+  {% set unlocked = expand('group.locks') | selectattr('state', 'eq', 'unlocked') | map(attribute='name') | list %}
+  {%- if unlocked -%}
+    The {{ unlocked | join(' and ') }} {{ 'needs' if unlocked | length == 1 else 'need' }} to be locked.
+  {%- endif -%}
 {%- endmacro -%}
 
 {%- macro garage_check() -%}
@@ -408,6 +402,8 @@
   {% set call_dark_outside_flag = call_dark_outside | default(0) | int(0) %}
   {% set call_garage_check_flag = call_garage_check | default(0) | int(0) %}
   {% set call_window_check_flag = call_window_check | default(0) | int(0) %}
+  {% set excluded_entry_points = ['binary_sensor.mcu1_gpio14']
+    | reject('in', state_attr('group.entry_points', 'entity_id') or []) | list %}
   {% set call_garbage_day_flag = call_garbage_day | default(0) | int(0) %}
   {% set no_fridge_flag = no_fridge | default(0) | int(0) %}
   {% set sunset_ts = as_timestamp(state_attr('sun.sun', 'next_setting'), 0) %}
@@ -533,7 +529,7 @@
   {% endif %}
 
   {% if (call_window_check_flag == 1 or is_state('sun.sun', 'below_horizon')) or is_state('group.entry_points', 'on') %}
-  {{ window_check() }}
+  {{ window_check(excluded_entry_points) }}
   {% endif %}
 
   {{ front_door_packages() }}
@@ -563,6 +559,9 @@
   {# call a Random fact about the house or inspiration quote #}
   {{ ([moon, holiday, days_until ]|random)() }}
   ]
+  {% set previous_broadcast = state_attr('sensor.openai_response', 'response') or '' %}
+  {% if previous_broadcast and not (excluded_entry_points and
+    previous_broadcast | regex_search('office window|window in (the )?office', ignorecase=true)) %}
   [Previous broadcast rule:
   The previous broadcast is stale context for repetition avoidance only.
   Do not quote it, continue it, summarize it, trust it as current state, or repeat its exact phrasing.
@@ -570,7 +569,8 @@
   Do not repeat prior claims that a window, door, lock, garage door, light, appliance, or weather condition changed unless current Sensor Data supports that claim.
   If current Sensor Data says an entry point is still open and needs closure, say it is still open or needs attention, not that it is closed.
   ]
-  [Previous broadcast for context: "{{ state_attr('sensor.openai_response', 'response') }}" ]
+  [Previous broadcast for context: "{{ previous_broadcast }}" ]
+  {% endif %}
 
 {%- endmacro -%}
 {{- cleanup(mother_of_all_macros()) -}}

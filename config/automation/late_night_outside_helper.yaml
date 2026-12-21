@@ -4,22 +4,25 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Late Night Helper Outside - brighten exterior and restore after secure
-#  Turns on front scene/outlets after dark when doors open or at sunset.
+# Related Issue: 2135
+#  After dark, front entry activity brightens the exterior. The front door also starts the foyer fade routine.
 # -------------------------------------------------------------------
 # Notes: Debounced garage/front door triggers to avoid noisy state flaps
 #  from repeatedly re-running the outside lighting routine.
 ######################################################################
 - alias: 'Late Night Helper outside'
   id: 14115d72-6bea-41c1-8411-1eaf41b4ef2b
-  mode: single
-  max_exceeded: silent
+  # A new opening must brighten the front even during a pending scene restore.
+  mode: restart
   trigger:
     - platform: state
       entity_id: group.garage_doors
       to: 'open'
       for: "00:00:15"
     - platform: state
-      entity_id: binary_sensor.mcu1_gpio5 #front door
+      id: front_door
+      entity_id: binary_sensor.mcu1_gpio5
+      from: 'off'
       to: 'on'
       for: "00:00:02"
     - platform: state
@@ -33,8 +36,18 @@
       state: 'below_horizon'
 
   action:
-    - service: scene.turn_on
-      entity_id: scene.front_full_brightness
+    - if:
+        - condition: trigger
+          id: front_door
+      then:
+        - action: script.turn_on
+          continue_on_error: true
+          target:
+            entity_id: script.front_door_foyer_lighting
+
+    - action: scene.turn_on
+      target:
+        entity_id: scene.front_full_brightness
 
     - service: >
        {% set hour=states("sensor.time").split(':')[0] | int %}
@@ -49,8 +62,10 @@
         - switch.front_door_outlet
         - switch.foyer_outlet
     - wait_template: >-
-        {{ is_state('group.entry_points', 'off')
+        {{ is_state('binary_sensor.mcu1_gpio5', 'off')
            and is_state('group.garage_doors', 'closed') }}
       timeout: "04:00:00"
       continue_on_timeout: false
-    - service: script.monthly_color_scene
+    - action: script.monthly_color_scene
+      data:
+        transition_seconds: 300
