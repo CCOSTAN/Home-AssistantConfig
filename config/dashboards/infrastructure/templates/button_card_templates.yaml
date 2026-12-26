@@ -4,6 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Infrastructure Templates - custom:button-card
+# Related Issue: 2159
 # Related Issue: 1560
 # Related Issue: 2029
 #  Shared `button_card_templates` used across Infrastructure and Overview views.
@@ -1399,11 +1400,14 @@ bearstone_overview_ribbon_control:
       const raw = String(entity?.state ?? 'unknown').toLowerCase();
       if (variables?.display_mode === 'climate') {
         const current = Number(entity?.attributes?.current_temperature);
-        const target = Number(entity?.attributes?.temperature);
+        const { temperature: target, target_temp_low: low, target_temp_high: high } = entity?.attributes ?? {};
         const humidityEntity = String(variables?.humidity_entity ?? '').trim();
         const humidity = humidityEntity ? Number(states[humidityEntity]?.state) : Number.NaN;
         const currentText = Number.isFinite(current) ? `${Math.round(current)}°` : 'n/a';
-        const targetText = Number.isFinite(target) ? `${Math.round(target)}°` : 'n/a';
+        const targetText = raw === 'off' ? 'Off'
+          : raw === 'heat_cool' && Number.isFinite(low) && Number.isFinite(high)
+            ? `${Math.round(low)}-${Math.round(high)}°`
+            : Number.isFinite(target) ? `${Math.round(target)}°` : 'n/a';
         const humidityText = Number.isFinite(humidity) ? ` · ${Math.round(humidity)}%` : '';
         if (variables?.mobile_compact) return `${currentText}/${targetText}${humidityText}`;
         return `${currentText} / ${targetText}${humidityText}`;

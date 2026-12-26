@@ -3,8 +3,9 @@
 # For more info visit https://www.vcloudinfo.com/click-here
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
-# Downstairs HVAC - Bed-led cooling, durable overrides, verified commands
-#  One writer owns downstairs; upstairs remains in the shared legacy policy.
+# Downstairs HVAC - Seasonal comfort, durable overrides, verified commands
+# Related Issue: 2159
+#  One writer owns downstairs; upstairs heating is manual only.
 # Notes: Nest learning and the stored schedule must both be disabled/cleared.
 # Notes: Physical changes have no reliable user context; compare confirmed
 #  command state after a settling window, never temperature/humidity telemetry.
@@ -19,20 +20,34 @@ capture_downstairs_hvac_override:
         current_mode: "{{ states('climate.downstairs') }}"
         current_preset: "{{ state_attr('climate.downstairs', 'preset_mode') }}"
         current_target: "{{ state_attr('climate.downstairs', 'temperature') | float(none) }}"
+        low: "{{ state_attr('climate.downstairs', 'target_temp_low') | float(none) }}"
+        high: "{{ state_attr('climate.downstairs', 'target_temp_high') | float(none) }}"
         phase: "{{ states('input_select.downstairs_hvac_period') }}"
+        previous: "{{ states('input_text.downstairs_hvac_override') | from_json({}) }}"
+        weather: "{{ states('input_text.downstairs_hvac_weather') | from_json({}) }}"
+        leaving_heat: "{{ current_mode == 'cool' and expected.get('mode') in ['heat', 'heat_cool'] }}"
     - condition: template
       value_template: >-
         {% from 'downstairs_hvac.jinja' import downstairs_matches %}
-        {{ expected.get('confirmed', false) and
-           as_timestamp(now()) >= expected.get('settle_until', 0) and
-           not (downstairs_matches(expected) | from_json) and
-           (current_mode == 'off' or (current_mode == 'cool' and
-             (current_preset == 'eco' or current_target is not none))) }}
+        {% set heating = current_mode in ['heat', 'heat_cool'] and current_preset == 'none' %}
+        {% set settled = expected.get('confirmed', false) and
+           as_timestamp(now()) >= expected.get('settle_until', 0) %}
+        {{ not (downstairs_matches(expected) | from_json) and
+           (settled or (heating and current_mode != expected.get('mode'))) and
+           (current_mode == 'off' or
+            (current_mode == 'cool' and (current_preset == 'eco' or current_target is not none)) or
+            (heating and current_mode == 'heat' and current_target is not none) or
+            (heating and current_mode == 'heat_cool' and low is not none and high is not none and low < high)) }}
     - variables:
         override: >-
-          {{ dict(kind='off' if current_mode == 'off' else
-               ('eco' if current_preset == 'eco' else 'temperature'),
-               temperature=current_target, phase=phase) }}
+          {% if current_mode in ['heat', 'heat_cool', 'off'] %}
+            {{ dict(kind=current_mode, temperature=current_target, low=low, high=high) }}
+          {% elif leaving_heat and current_preset != 'eco' %}
+            {{ dict(kind='schedule', skip_winter=weather.winter) if weather.get('winter') else {} }}
+          {% else %}
+            {{ dict(kind='eco' if current_preset == 'eco' else 'temperature',
+                    temperature=current_target, phase=phase, skip_winter=previous.get('skip_winter', 0)) }}
+          {% endif %}
     - action: input_text.set_value
       target:
         entity_id: input_text.downstairs_hvac_override
@@ -42,12 +57,12 @@ capture_downstairs_hvac_override:
       data:
         topic: CLIMATE
         message: >-
-          Downstairs {{ override.kind }} override captured
-          (target={{ current_target }}F; {{ 'until resumed' if override.kind == 'off' else 'until bedtime, 08:00, or a Guest Mode change' }}).
+          Downstairs {{ override.get('kind', 'schedule') }} selected
+          ({{ current_mode }}, {{ low ~ '-' ~ high if current_mode == 'heat_cool' else current_target }}F).
 
 reconcile_downstairs_hvac:
   alias: Reconcile Downstairs HVAC
-  description: Bed-led cool-only policy; preserve manual intent and verify every command.
+  description: Preserve manual intent, manage seasonal targets and verify each command.
   mode: queued
   max: 10
   max_exceeded: silent
@@ -55,6 +70,15 @@ reconcile_downstairs_hvac:
     - condition: state
       entity_id: climate.downstairs
       state: ['cool', 'off', 'heat', 'heat_cool']
+    - if: "{{ resume | default(false) }}"
+      then:
+        - action: input_text.set_value
+          target:
+            entity_id:
+              - input_text.downstairs_hvac_override
+              - input_text.downstairs_hvac_expected
+          data:
+            value: "{}"
     - if: "{{ capture_override | default(true) }}"
       then:
         - action: script.capture_downstairs_hvac_override
@@ -71,13 +95,21 @@ reconcile_downstairs_hvac:
             entity_id: timer.downstairs_humidity_cycle
     - condition: template
       value_template: "{{ desired.valid }}"
+    # Nest can publish the mode before its target. Never replace a new Heat
+    # selection while waiting for a complete setpoint or for the observer.
+    - condition: template
+      value_template: >-
+        {{ desired.mode == 'off' or not (capture_override | default(true)) or
+           states('climate.downstairs') not in ['heat', 'heat_cool'] or
+           states('climate.downstairs') == expected.get('mode') or
+           states('climate.downstairs') == desired.mode }}
     - variables:
         matched: >-
           {% from 'downstairs_hvac.jinja' import downstairs_matches %}
           {{ downstairs_matches(desired) | from_json }}
         command: >-
           {{ dict(mode=desired.mode, preset=desired.preset,
-             temperature=desired.temperature, reason=desired.reason) }}
+             temperature=desired.temperature, low=desired.low, high=desired.high, reason=desired.reason) }}
     - if:
         - condition: template
           value_template: "{{ matched }}"
@@ -89,6 +121,7 @@ reconcile_downstairs_hvac:
                    expected.get('mode') != desired.mode or
                    expected.get('preset') != desired.preset or
                    expected.get('temperature') != desired.temperature or
+                   expected.get('low') != desired.low or expected.get('high') != desired.high or
                    expected.get('reason') != desired.reason }}
           then:
             - action: input_text.set_value
@@ -115,14 +148,14 @@ reconcile_downstairs_hvac:
       default:
         - if:
             - condition: template
-              value_template: "{{ not is_state('climate.downstairs', 'cool') }}"
+              value_template: "{{ not is_state('climate.downstairs', desired.mode) }}"
           then:
             - action: climate.set_hvac_mode
               target:
                 entity_id: climate.downstairs
               data:
-                hvac_mode: cool
-            - wait_template: "{{ is_state('climate.downstairs', 'cool') }}"
+                hvac_mode: "{{ desired.mode }}"
+            - wait_template: "{{ is_state('climate.downstairs', desired.mode) }}"
               timeout: "00:00:20"
               continue_on_timeout: false
         - if:
@@ -141,15 +174,20 @@ reconcile_downstairs_hvac:
             - wait_template: "{{ state_attr('climate.downstairs', 'preset_mode') == 'none' }}"
               timeout: "00:00:20"
               continue_on_timeout: false
+            - condition: template
+              value_template: "{{ is_state('climate.downstairs', desired.mode) }}"
             - if:
                 - condition: template
-                  value_template: "{{ state_attr('climate.downstairs', 'temperature') | float(none) != desired.temperature }}"
+                  value_template: >-
+                    {% from 'downstairs_hvac.jinja' import downstairs_matches %}
+                    {{ not (downstairs_matches(desired) | from_json) }}
               then:
                 - action: climate.set_temperature
                   target:
                     entity_id: climate.downstairs
-                  data:
-                    temperature: "{{ desired.temperature }}"
+                  data: >-
+                    {{ dict(target_temp_low=desired.low, target_temp_high=desired.high)
+                       if desired.mode == 'heat_cool' else dict(temperature=desired.temperature) }}
     - wait_template: >-
         {% from 'downstairs_hvac.jinja' import downstairs_matches %}
         {{ downstairs_matches(desired) | from_json }}
@@ -169,7 +207,7 @@ reconcile_downstairs_hvac:
         topic: CLIMATE
         message: >-
           Downstairs {{ 'verified' if verified else 'NOT CONFIRMED; will retry after settling' }}:
-          {{ desired.mode }}/{{ desired.preset }}, target={{ desired.temperature }}F
+          {{ desired.mode }}/{{ desired.preset }}, target={{ desired.low ~ '-' ~ desired.high if desired.mode == 'heat_cool' else desired.temperature }}F
           ({{ desired.reason }}).
 
 resume_downstairs_hvac_schedule:
@@ -177,14 +215,10 @@ resume_downstairs_hvac_schedule:
   description: Clear the manual hold and apply the current bed/presence policy.
   mode: single
   sequence:
-    - action: input_text.set_value
-      target:
-        entity_id:
-          - input_text.downstairs_hvac_override
-          - input_text.downstairs_hvac_expected
-      data:
-        value: "{}"
     - action: script.reconcile_downstairs_hvac
+      data:
+        resume: true
+        capture_override: false
 
 set_downstairs_hvac_period:
   alias: Set Downstairs HVAC Bed Period
@@ -207,13 +241,15 @@ set_downstairs_hvac_period:
         hold: "{{ states('input_text.downstairs_hvac_override') | from_json({}) }}"
     - if:
         - condition: template
-          value_template: "{{ hold.get('kind') != 'off' }}"
+          value_template: "{{ hold.get('kind') not in ['off', 'heat', 'heat_cool'] }}"
       then:
         - action: input_text.set_value
           target:
             entity_id: input_text.downstairs_hvac_override
           data:
-            value: "{}"
+            value: >-
+              {% set winter = (states('input_text.downstairs_hvac_weather') | from_json({})).get('winter') %}
+              {{ (dict(kind='schedule', skip_winter=winter) if winter and hold.get('skip_winter') == winter else {}) | to_json }}
     - action: input_select.select_option
       target:
         entity_id: input_select.downstairs_hvac_period

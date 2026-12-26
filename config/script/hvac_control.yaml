@@ -4,7 +4,9 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # HVAC Control - Shared thermostat target and safety reconciliation
-#  Retains the upstairs policy and delegates downstairs to its own controller.
+# Related Issue: 2159
+#  Upstairs heat is manual only. Remember a heating selection only when
+#  a safety interlock interrupts it. Never apply a cooling target to Heat.
 # -------------------------------------------------------------------
 ######################################################################
 
@@ -20,82 +22,120 @@ reconcile_hvac_state:
   sequence:
     - variables:
         reconcile_reason: "{{ reason | default('state change', true) }}"
+    - condition: template
+      value_template: "{{ not (nightly | default(false)) or is_state('climate.upstairs', 'cool') }}"
     # Downstairs cloud command verification must not delay upstairs safety.
-    - action: script.turn_on
-      target:
-        entity_id: script.reconcile_downstairs_hvac
+    - if: "{{ not (upstairs_only | default(false)) }}"
+      then:
+        - action: script.turn_on
+          target:
+            entity_id: script.reconcile_downstairs_hvac
     # A group can appear after presence during startup; never treat missing as closed.
     # Grid-off must still bypass this wait so the safety shutoff is immediate.
     - wait_template: >-
         {{ states('group.entry_points') in ['on', 'off']
            or is_state('binary_sensor.powerwall_grid_status', 'off') }}
-    - choose:
-        - conditions:
+    - variables:
+        mode_now: "{{ states('climate.upstairs') }}"
+        paused: "{{ states('input_text.upstairs_hvac_paused') | from_json({}) }}"
+        outage: "{{ is_state('binary_sensor.powerwall_grid_status', 'off') }}"
+    - if: "{{ outage or is_state('group.entry_points', 'on') }}"
+      then:
+        - if: "{{ mode_now in ['heat', 'heat_cool'] }}"
+          then:
+            - action: input_text.set_value
+              continue_on_error: true
+              target:
+                entity_id: input_text.upstairs_hvac_paused
+              data:
+                value: >-
+                  {{ dict(mode=mode_now,
+                       temperature=state_attr('climate.upstairs', 'temperature'),
+                       low=state_attr('climate.upstairs', 'target_temp_low'),
+                       high=state_attr('climate.upstairs', 'target_temp_high')) | to_json }}
+        - action: climate.turn_off
+          target:
+            entity_id: climate.upstairs
+        - action: script.send_to_logbook
+          data:
+            topic: CLIMATE
+            message: "Upstairs paused for {{ 'grid loss' if outage else 'open entry' }} ({{ reconcile_reason }})."
+        - stop: Safety shutoff takes priority.
+    - condition: state
+      entity_id: binary_sensor.powerwall_grid_status
+      state: 'on'
+    - condition: state
+      entity_id: group.entry_points
+      state: 'off'
+    # Keep the recovery gate at the top level. A failed condition inside a
+    # nested sequence would fall through to the normal cooling path.
+    - condition: template
+      value_template: "{{ mode_now in ['heat', 'heat_cool', 'cool', 'off'] }}"
+    - condition: or
+      conditions:
+        - condition: template
+          value_template: "{{ mode_now != 'off' or paused.get('mode') not in ['heat', 'heat_cool'] }}"
+        - condition: and
+          conditions:
+            - condition: state
+              entity_id: group.entry_points
+              state: 'off'
+              for: "00:05:00"
             - condition: state
               entity_id: binary_sensor.powerwall_grid_status
-              state: 'off'
-          sequence:
-            - service: climate.turn_off
-              target:
-                entity_id:
-                  - climate.upstairs
-            - service: script.send_to_logbook
-              data:
-                topic: "CLIMATE"
-                message: "HVAC kept off because the grid is down ({{ reconcile_reason }})."
-        - conditions:
-            - condition: state
-              entity_id: group.entry_points
               state: 'on'
-          sequence:
-            - service: climate.turn_off
-              target:
-                entity_id:
-                  - climate.upstairs
-            - service: script.send_to_logbook
-              data:
-                topic: "CLIMATE"
-                message: "HVAC kept off because an entry point is open ({{ reconcile_reason }})."
-        - conditions:
-            - condition: state
-              entity_id: group.family
-              state: 'not_home'
-            - condition: state
-              entity_id: input_boolean.guest_mode
-              state: 'off'
-          sequence:
-            - condition: state
-              entity_id: group.entry_points
-              state: 'off'
-            - service: climate.set_hvac_mode
+              for: "00:10:00"
+    - if: "{{ paused.get('mode') in ['heat', 'heat_cool'] }}"
+      then:
+        - if: "{{ mode_now == 'off' }}"
+          then:
+            # Restore only the interrupted manual mode and complete setpoints.
+            - action: climate.set_hvac_mode
               target:
                 entity_id: climate.upstairs
               data:
-                hvac_mode: cool
-            - service: climate.set_temperature
-              target:
-                entity_id: climate.upstairs
-              data:
-                temperature: 83
-            - service: script.send_to_logbook
-              data:
-                topic: "CLIMATE"
-                message: "HVAC reconciled to away targets ({{ reconcile_reason }})."
-      default:
-        - condition: state
-          entity_id: group.entry_points
-          state: 'off'
-        - service: climate.set_hvac_mode
+                hvac_mode: "{{ paused.mode }}"
+            - wait_template: "{{ is_state('climate.upstairs', paused.mode) }}"
+              timeout: "00:00:20"
+              continue_on_timeout: false
+            - if: >-
+                {{ (paused.mode == 'heat' and paused.temperature is number) or
+                   (paused.mode == 'heat_cool' and paused.low is number and paused.high is number) }}
+              then:
+                - action: climate.set_temperature
+                  target:
+                    entity_id: climate.upstairs
+                  data: >-
+                    {{ dict(temperature=paused.temperature) if paused.mode == 'heat'
+                       else dict(target_temp_low=paused.low, target_temp_high=paused.high) }}
+        - action: input_text.set_value
+          target:
+            entity_id: input_text.upstairs_hvac_paused
+          data:
+            value: "{}"
+    - condition: template
+      value_template: "{{ states('climate.upstairs') in ['cool', 'off'] }}"
+    - variables:
+        away: "{{ not (nightly | default(false)) and is_state('group.family', 'not_home') and is_state('input_boolean.guest_mode', 'off') }}"
+    - if: "{{ is_state('climate.upstairs', 'off') }}"
+      then:
+        - action: climate.set_hvac_mode
           target:
             entity_id: climate.upstairs
           data:
             hvac_mode: cool
-        - service: climate.set_temperature
-          target:
-            entity_id: climate.upstairs
-          data:
-            temperature: 82
-        - service: script.send_to_logbook
-          data:
-            topic: "CLIMATE"
-            message: "HVAC reconciled to occupied targets ({{ reconcile_reason }})."
+        - wait_template: "{{ is_state('climate.upstairs', 'cool') }}"
+          timeout: "00:00:20"
+          continue_on_timeout: false
+    - condition: state
+      entity_id: climate.upstairs
+      state: cool
+    - action: climate.set_temperature
+      target:
+        entity_id: climate.upstairs
+      data:
+        temperature: "{{ 83 if away else 82 }}"
+    - action: script.send_to_logbook
+      data:
+        topic: CLIMATE
+        message: "Upstairs reconciled to {{ 'away' if away else 'occupied' }} cooling ({{ reconcile_reason }})."

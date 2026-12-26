@@ -3,10 +3,10 @@
 # For more info visit https://www.vcloudinfo.com/click-here
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
-# Systems HVAC Partial - Maintenance and downstairs cooling plan
+# Systems HVAC Partial - Maintenance and downstairs comfort plan
+# Related Issue: 2159, 1817
 #  Live schedule context, cooling rules, maintenance history, and reset access.
 # -------------------------------------------------------------------
-# Related Issue: 1817
 # Notes: Downstairs filter maintenance is due at 550 runtime hours; upstairs remains 450 hours.
 # Notes: Reset actions reuse the existing HVAC maintenance scripts; no staging helpers are introduced.
 # Notes: The cooling plan reads the scheduler policy; the 24-hour timeline uses the thermostat's recorded attributes.
@@ -306,7 +306,7 @@
     # Downstairs schedule: short values use existing shared KPI templates.
     - type: custom:button-card
       template: bearstone_infra_panel_header_icon
-      name: Downstairs Cooling Plan
+      name: Downstairs Comfort Plan
       icon: mdi:calendar-clock
       view_layout:
         grid-area: heading
@@ -337,6 +337,10 @@
           if (!entity || ['unknown', 'unavailable'].includes(entity.state)) return 'UNAVAILABLE';
           if (entity.state === 'off') return 'OFF';
           if (entity.attributes.preset_mode === 'eco') return 'ECO';
+          if (entity.state === 'heat_cool') {
+            const { target_temp_low: low, target_temp_high: high } = entity.attributes;
+            return Number.isFinite(low) && Number.isFinite(high) ? `${low}-${high}\u00b0F` : 'UPDATING';
+          }
           const target = entity.attributes.temperature;
           return typeof target === 'number' ? `${target}\u00b0F` : 'NO TARGET';
         ]]]
@@ -377,6 +381,8 @@
           'humidity cycle': 'Drying downstairs air', 'guest mode': 'Guest Mode',
           'family away': 'Away Eco', 'manual temperature': 'Manual temperature hold',
           'manual eco': 'Manual Eco hold', 'manual off': 'Manually switched off',
+          'winter schedule': 'Cold weather schedule', 'manual heat': 'Manual Heat hold',
+          'manual heat_cool': 'Manual Heat/Cool hold',
           'grid outage': 'Grid outage protection', 'entry open': 'Open door or window',
           'safety recovery delay': 'Waiting for power or doors to stay stable'} %}
         {% set online = has_value('climate.downstairs') %}
@@ -384,13 +390,18 @@
           {% if not online %}
             Waiting for the downstairs thermostat to reconnect.
           {% elif reason == 'grid outage' %}
-            Cooling can resume after 10 minutes of stable grid power.
+            The thermostat can resume after 10 minutes of stable grid power.
           {% elif reason == 'entry open' %}
-            Cooling can resume after all monitored doors and windows stay closed for 5 minutes.
+            The thermostat can resume after all monitored doors and windows stay closed for 5 minutes.
           {% elif not plan.valid %}
             The scheduler will recheck once its inputs are ready and any protection delay has passed.
           {% elif reason == 'manual off' %}
-            Turn cooling on or use Resume Downstairs HVAC Schedule to end the hold.
+            Turn the thermostat on or use Resume Downstairs HVAC Schedule to end the hold.
+          {% elif reason in ['manual heat', 'manual heat_cool'] %}
+            This setting stays until you change modes or resume the schedule.
+          {% elif reason == 'winter schedule' %}
+            Heat below {{ plan.low }}&#176;F and cool above {{ plan.high }}&#176;F.
+            The cooling schedule returns after 2 hours above 65&#176;F outdoors.
           {% elif reason == 'family away' %}
             When someone returns, the scheduler restores the current period or a valid manual hold.
           {% elif reason in ['manual temperature', 'manual eco'] %}
@@ -413,18 +424,18 @@
         **Up next** &nbsp;{{ next_step.split() | join(' ') }}
 
         <details><summary>Schedule and humidity details</summary>
-        <p>Daytime is 80&#176;F. Bedtime is 77&#176;F until the 8 a.m. reset. Getting out of bed keeps the bedtime target.</p>
+        <p>Cooling targets are 80&#176;F by day and 77&#176;F at bedtime until 8 a.m. After an hour below 50&#176;F outside, downstairs adds heat at 68&#176;F by day and 66&#176;F at bedtime. Selecting Cool skips the rest of this cold spell.</p>
         <p>Guest Mode sets 76&#176;F and prevents Away Eco. With Guest Mode off, 10 minutes away starts Eco. Temperature and Eco holds clear at bedtime, the morning reset, or a Guest Mode change. Manual Off lasts until cooling is switched on or the schedule is resumed.</p>
         <p>Downstairs humidity: {{ states('sensor.downstairs_humidity') ~ '%' if has_value('sensor.downstairs_humidity') else 'unavailable' }}. {% if is_state('automation.humidity_control', 'off') %}Humidity control is switched off. {% endif %}After an hour above 60%, idle cooling can dry the house at 75&#176;F for up to 20 minutes while someone is home. Drying stops at 58% or 75&#176;F, with at least two hours between starts.</p>
-        <p>An open entry pauses cooling after 5 minutes. A grid outage pauses it after 6 minutes. Recovery requires 5 minutes with entries closed or 10 minutes with stable power.</p>
+        <p>An open entry pauses the system after 5 minutes. A grid outage pauses it after 6 minutes. Recovery requires 5 minutes with entries closed or 10 minutes with stable power.</p>
         </details>
 
-        <small>Shading on the 24-hour timeline marks when the AC ran.</small>
+        <small>Shading on the 24-hour timeline shows system activity.</small>
 
     # Core history-graph reads room temperature, target and cooling intervals
     # from one climate entity. A single-metric graph loses the activity overlay.
     - type: history-graph
-      title: Cooling - Last 24 Hours
+      title: Downstairs - Last 24 Hours
       hours_to_show: 24
       show_names: true
       expand_legend: true

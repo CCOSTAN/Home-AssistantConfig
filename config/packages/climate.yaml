@@ -4,14 +4,17 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Climate Control - Seasonal HVAC automations and sensors.
+# Related Issue: 2159, 1571, 273, 1817
 #  Thermostat helpers for upstairs/downstairs comfort.
 # -------------------------------------------------------------------
-# Related Issue: 1571, 273, 1817
 # Notes: Filter due alerts use 550h downstairs/450h upstairs runtime thresholds, a 9-month hard limit, 3-day snooze, and Filter Changed push actions.
 # Notes: Condenser line cleanout uses a single 360-day reminder for both HVAC systems.
 # Notes: Native NFC tag triggers call the per-unit reset scripts; a short single-run guard suppresses duplicate phone scans.
 # Notes: Downstairs: both beds occupied 6m overnight -> 77F; 08:00 daily -> 80F.
-#  Guest Mode -> 76F; toggling it resets temperature/Eco holds, never manual Off.
+#  Guest Mode -> 76F. Temperature/Eco holds reset at period or guest changes.
+#  Below 50F for 1h -> downstairs Heat/Cool (68F day, 66F sleep, same cooling
+#  ceilings). Above 65F for 2h -> Cool. Manual heat and Off outlast schedule resets.
+#  Upstairs heat is manual only. Keep the selected mode through safety pauses.
 #  Getting out of bed never changes the target. A durable wake deadline catches
 #  missed mornings after downtime; only a fresh off-to-on bed edge starts sleep.
 # Notes: Nest learning/stored schedules are disabled. Manual temperature/Eco
@@ -328,6 +331,16 @@ input_datetime:
     initial: "2026-06-28 00:00:00"
 
 input_text:
+  downstairs_hvac_weather:
+    name: Downstairs HVAC Cold Spell and Pending Threshold
+    max: 100
+    icon: mdi:snowflake-thermometer
+
+  upstairs_hvac_paused:
+    name: Upstairs HVAC Safety Pause
+    max: 180
+    icon: mdi:pause-circle-outline
+
   downstairs_hvac_override:
     name: Downstairs HVAC Manual Intent
     max: 255
@@ -466,14 +479,11 @@ script:
     alias: Set Upstairs Cool 82
     mode: single
     sequence:
-      - service: climate.set_hvac_mode
+      - action: script.reconcile_hvac_state
         data:
-          entity_id: climate.upstairs
-          hvac_mode: cool
-      - service: climate.set_temperature
-        data:
-          entity_id: climate.upstairs
-          temperature: 82
+          reason: nightly cooling reset
+          upstairs_only: true
+          nightly: true
 
 ##############################################################################
 ###  AUTOMATIONS - Thermostat schedules, guardrails, and presence/weather logic
@@ -781,11 +791,25 @@ automation:
     condition:
       - condition: template
         value_template: "{{ is_state('binary_sensor.powerwall_grid_status', 'on') }}"
+      - condition: state
+        entity_id: climate.upstairs
+        state: cool
     action:
       - delay: "00:03:00"
-      - service: climate.set_temperature
-        data:
+      - condition: state
+        entity_id: climate.upstairs
+        state: cool
+      - condition: numeric_state
+        entity_id: climate.upstairs
+        attribute: temperature
+        below: 76
+      - condition: state
+        entity_id: binary_sensor.powerwall_grid_status
+        state: 'on'
+      - action: climate.set_temperature
+        target:
           entity_id: climate.upstairs
+        data:
           temperature: 78
       - service: script.send_to_logbook
         data:
@@ -833,6 +857,41 @@ automation:
           period: day
           reset_hold: true
 
+  - alias: Downstairs HVAC Cold Weather
+    id: downstairs_hvac_cold_weather
+    description: Track sustained outdoor readings across restarts. Only the downstairs controller changes the thermostat.
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.pirateweather_temperature
+        to: null
+      # Evaluate pending deadlines just after the minute boundary.
+      - trigger: time_pattern
+        seconds: 15
+    actions:
+      # A newly created restoring input_text starts as unknown until its first write.
+      - condition: template
+        value_template: >-
+          {{ states.input_text.downstairs_hvac_weather is not none and
+             not is_state('input_text.downstairs_hvac_weather', 'unavailable') }}
+      - variables:
+          previous: "{{ states('input_text.downstairs_hvac_weather') | from_json({}) }}"
+          weather: >-
+            {% from 'downstairs_hvac.jinja' import downstairs_weather %}
+            {{ downstairs_weather() | from_json }}
+      - condition: template
+        value_template: "{{ previous != weather }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.downstairs_hvac_weather
+        data:
+          value: "{{ weather | to_json }}"
+      - condition: template
+        value_template: "{{ previous.get('winter', 0) != weather.winter }}"
+      - action: script.reconcile_downstairs_hvac
+        data:
+          capture_override: true
+
   - alias: Downstairs HVAC Observe Manual Adjustments
     id: downstairs_hvac_observe_manual_adjustments
     mode: restart
@@ -840,6 +899,12 @@ automation:
       - trigger: state
         entity_id: climate.downstairs
         attribute: temperature
+      - trigger: state
+        entity_id: climate.downstairs
+        attribute: target_temp_low
+      - trigger: state
+        entity_id: climate.downstairs
+        attribute: target_temp_high
       - trigger: state
         entity_id: climate.downstairs
         attribute: preset_mode
@@ -858,7 +923,10 @@ automation:
           seconds: >-
             {% set expected = states('input_text.downstairs_hvac_expected') | from_json({}) %}
             {{ [0, [120, expected.get('settle_until', 0) - as_timestamp(now()) + 1] | min] | max | int }}
-      - action: script.reconcile_downstairs_hvac
+      # A Nest echo restarts this observer. Do not cancel an in-flight command.
+      - action: script.turn_on
+        target:
+          entity_id: script.reconcile_downstairs_hvac
 
   - alias: Downstairs HVAC Reconcile Bed Presence And Recovery
     id: downstairs_hvac_reconcile_bed_presence_recovery
@@ -922,11 +990,22 @@ automation:
             data:
               period: "{{ states('input_select.downstairs_hvac_period') }}"
               reset_hold: true
+      - if: >-
+          {{ (states('input_text.upstairs_hvac_paused') | from_json({})).get('mode') in ['heat', 'heat_cool']
+             and is_state('binary_sensor.powerwall_grid_status', 'on') and is_state('group.entry_points', 'off') }}
+        then:
+          - action: script.turn_on
+            target:
+              entity_id: script.reconcile_hvac_state
+            data:
+              variables:
+                reason: check interrupted manual heating
+                upstairs_only: true
       - action: script.reconcile_downstairs_hvac
-  
+
   - alias: 'Set Downstairs Thermostat Daytime Target'
     id: set_downstairs_thermostat_daytime_target
-    description: Preserve legacy upstairs refreshes; downstairs re-evaluates its bed-led policy without clock/weather target changes.
+    description: Refresh the upstairs schedule and recheck the current downstairs comfort policy.
     mode: single
     trigger:
       - platform: state
@@ -1029,6 +1108,9 @@ automation:
       - condition: template
         value_template: >-
           {{ as_timestamp(now()) - as_timestamp(this.attributes.get('last_triggered'), 0) >= 7200 }}
+      - condition: state
+        entity_id: climate.downstairs
+        state: cool
       - condition: state
         entity_id: climate.downstairs
         attribute: hvac_action

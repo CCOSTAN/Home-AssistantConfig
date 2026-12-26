@@ -1,13 +1,37 @@
-{# Downstairs cooling policy. Durable intent lives in the climate package helpers.
-   Native Nest scheduling/learning must be cleared/disabled before enabling this policy.
-   Never infer a manual change from an unavailable state or an unconfirmed command. #}
+{# Downstairs HVAC, issue 2159. Winter is the start timestamp of the current
+   cold spell (0 in summer). A deliberate Cool selection skips only this spell.
+   Store the start of a qualifying interval, not every outdoor reading. #}
+{% macro downstairs_weather() -%}
+  {% set previous = states('input_text.downstairs_hvac_weather') | from_json({}) %}
+  {% set winter = previous.get('winter', 0) | int(0) %}
+  {% set since = previous.get('since', 0) | int(0) %}
+  {% set stamp = as_timestamp(now()) | int %}
+  {% set sensor = states.sensor.pirateweather_temperature %}
+  {% set outside = states('sensor.pirateweather_temperature') | float(none) %}
+  {% set fresh = outside is not none and -80 <= outside <= 140 and
+       sensor.attributes.get('unit_of_measurement') == '\u00b0F' and
+       0 <= stamp - (as_timestamp(sensor.last_reported) | int) < 3600 %}
+  {% if not fresh or not (outside > 65 if winter else outside < 50) %}
+    {% set since = 0 %}
+  {% elif not 0 < since <= stamp %}
+    {% set since = stamp %}
+  {% elif stamp - since >= (7200 if winter else 3600) %}
+    {% set winter = 0 if winter else stamp %}
+    {% set since = 0 %}
+  {% endif %}
+  {{ dict(winter=winter, since=since) | to_json }}
+{%- endmacro %}
+
 {% macro downstairs_matches(expected) -%}
   {% set mode = states('climate.downstairs') %}
   {% set preset = state_attr('climate.downstairs', 'preset_mode') %}
   {% set target = state_attr('climate.downstairs', 'temperature') | float(none) %}
+  {% set targets = (state_attr('climate.downstairs', 'target_temp_low') == expected.get('low') and
+                    state_attr('climate.downstairs', 'target_temp_high') == expected.get('high') and
+                    expected.get('low') is number and expected.get('high') is number)
+                   if mode == 'heat_cool' else target == expected.get('temperature') %}
   {{ (mode == expected.get('mode') and
-      (mode == 'off' or (preset == expected.get('preset') and
-       (preset == 'eco' or target == expected.get('temperature'))))) | to_json }}
+      (mode == 'off' or (preset == expected.get('preset') and (preset == 'eco' or targets)))) | to_json }}
 {%- endmacro %}
 
 {% macro downstairs_policy(drying=none) -%}
@@ -15,7 +39,10 @@
   {% set expected = states('input_text.downstairs_hvac_expected') | from_json({}) %}
   {% set hold = states('input_text.downstairs_hvac_override') | from_json({}) %}
   {% set phase = states('input_select.downstairs_hvac_period') %}
-  {% set held = hold.get('kind') == 'off' or hold.get('phase') == phase %}
+  {% set weather = states('input_text.downstairs_hvac_weather') | from_json({}) %}
+  {% set winter = weather.get('winter', 0) %}
+  {% set kind = hold.get('kind') %}
+  {% set held = kind in ['off', 'heat', 'heat_cool'] or hold.get('phase') == phase %}
   {% set grid = states.binary_sensor.powerwall_grid_status %}
   {% set entries = states.group.entry_points %}
   {% set family = states.group.family %}
@@ -24,7 +51,7 @@
   {% set away = is_state('group.family', 'not_home') and
        stamp - as_timestamp(family.last_changed) >= 600 and is_state('input_boolean.guest_mode', 'off') %}
   {% set guest = is_state('input_boolean.guest_mode', 'on') %}
-  {% set ns = namespace(valid=true, mode='cool', preset='none',
+  {% set ns = namespace(valid=true, mode='cool', preset='none', low=none, high=none,
        target=76 if guest else (77 if phase == 'sleep' else 80),
        reason='guest mode' if guest else phase ~ ' schedule') %}
   {% if is_state('binary_sensor.powerwall_grid_status', 'off') %}
@@ -49,6 +76,14 @@
   {% elif held and hold.get('kind') == 'off' %}
     {% set ns.mode = 'off' %}
     {% set ns.reason = 'manual off' %}
+  {% elif kind in ['heat', 'heat_cool'] %}
+    {% set ns.mode = kind %}
+    {% set ns.target = hold.get('temperature') %}
+    {% set ns.low = hold.get('low') %}
+    {% set ns.high = hold.get('high') %}
+    {% set ns.reason = 'manual ' ~ kind %}
+    {% set ns.valid = (kind == 'heat' and ns.target is number) or
+         (kind == 'heat_cool' and ns.low is number and ns.high is number and ns.low < ns.high) %}
   {% elif away %}
     {% set ns.preset = 'eco' %}
     {% set ns.reason = 'family away' %}
@@ -58,6 +93,11 @@
   {% elif held and hold.get('kind') == 'temperature' %}
     {% set ns.target = hold.get('temperature', ns.target) %}
     {% set ns.reason = 'manual temperature' %}
+  {% elif winter and hold.get('skip_winter') != winter %}
+    {% set ns.mode = 'heat_cool' %}
+    {% set ns.low = 66 if phase == 'sleep' else 68 %}
+    {% set ns.high = ns.target %}
+    {% set ns.reason = 'winter schedule' %}
   {% elif not guest and is_state('group.family', 'home') and
           (is_state('timer.downstairs_humidity_cycle', 'active') if drying is none else drying) %}
     {% set humidity = states('sensor.downstairs_humidity') | float(none) %}
@@ -68,6 +108,7 @@
     {% endif %}
   {% endif %}
   {{ dict(valid=ns.valid, mode=ns.mode, preset=ns.preset,
-          temperature=ns.target if ns.mode == 'cool' and ns.preset == 'none' else none,
+          temperature=ns.target if ns.mode in ['cool', 'heat'] and ns.preset == 'none' else none,
+          low=ns.low, high=ns.high,
           reason=ns.reason, phase=phase, held=held) | to_json }}
 {%- endmacro %}

@@ -45,7 +45,7 @@
   {% set closed = is_state('group.entry_points', 'off') and entries | count > 0
        and entries | rejectattr('state', 'eq', 'off') | list | count == 0 %}
   {% set guests_off = is_state('input_boolean.guest_mode', 'off') %}
-  {% set temperatures = fresh and is_number(target) and outside <= 76
+  {% set temperatures = fresh and is_state('climate.downstairs', 'cool') and is_number(target) and outside <= 76
        and inside - outside >= 2 and target - outside >= 1 %}
   {% set dry = fresh and outside_dew <= 60 and outside_dew <= inside_dew - 2 %}
   {% set weather_ok = fresh and 0 <= rain == 0 and 0 <= rain_chance <= 20 and 0 <= gust <= 20

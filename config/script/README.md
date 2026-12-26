@@ -28,7 +28,8 @@ Reusable scripts that other automations call for notifications, lighting, safety
 | File | Why it matters |
 | --- | --- |
 | [`notify_engine.yaml`](notify_engine.yaml) | Single entrypoint for rich push notifications, with one or two optional action buttons, tags for clearing, and shared colored notification icons for household alerts. | [YouTube](https://youtu.be/TMfdxv-WprM) [Blog post](https://www.vcloudinfo.com/2026/10/home-assistant-ios-notification-icons.html)
-| [`hvac_control.yaml`](hvac_control.yaml) | Single reconciler for grid, entry-point, occupancy, and target-temperature HVAC policy. |
+| [`hvac_control.yaml`](hvac_control.yaml) | Coordinates safety and occupancy, protects upstairs manual heating and delegates downstairs. |
+| [`downstairs_hvac.yaml`](downstairs_hvac.yaml) | Verifies thermostat commands and preserves heating choices under the [seasonal policy](../custom_templates/downstairs_hvac.jinja). |
 | [`notify_live_activity.yaml`](notify_live_activity.yaml) | Shared helper for tagged live activity/live update pushes and clear commands. |
 | [`kiosk_driveway_camera_takeover.yaml`](kiosk_driveway_camera_takeover.yaml) | Coordinates the bounded Driveway camera takeover and wake behavior across both household kiosks. |
 | [`kitchen_kiosk_apply_camera_policy.yaml`](kitchen_kiosk_apply_camera_policy.yaml) | Applies camera priority across connected kiosk displays. |
