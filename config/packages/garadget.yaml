@@ -4,7 +4,7 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Garadget Garage Doors - MQTT cover control and monitoring
-# Related Issue: 2136
+# Related Issue: 2075, 2136
 # Related Issue: 1773, 1996, 2005, 2055
 #  Open/close commands, status polling, and notifications.
 # -------------------------------------------------------------------
@@ -15,8 +15,9 @@
 #  the corresponding Garadget reports closed. Snoozes are per door and restore.
 # Notes: Owns the restart-safe garbage reminder snooze timer shared by
 #  the garage reminder and household speech paths.
-# Notes: Garage door reminders share a one-hour phone/speech snooze. It
-#  resets when both doors close and does not survive Home Assistant restarts.
+# Notes: With a door open, the phone action snoozes reminders for 1 hour.
+#  Each garage NFC scan starts a fresh 150 minutes on the same timer.
+#  Both doors closed for 20 seconds or a restart clears the snooze.
 # Notes: The garage_door_reminder tag replaces the previous check-doors push.
 # Notes: Garage lights turn off after 10 minutes with both doors closed
 #  and Frigate clear. With detection off, only the doors are checked.
@@ -609,7 +610,7 @@ automation:
     id: 4eb3e83e-4484-4102-a4ca-6bacd5b3cbdd
     description: >-
       Remind the family about open garage doors at night or while away.
-      A shared one-hour snooze pauses phone and spoken reminders.
+      Pause reminders for 60 minutes from the phone or 150 minutes by NFC.
     mode: restart
 
     trigger:
@@ -626,6 +627,14 @@ automation:
         event_data:
           action: SNOOZE_GARAGE_DOOR_REMINDERS_1H
         id: snooze
+        variables:
+          snooze_minutes: 60
+
+      - platform: tag
+        tag_id: 21804503-4d3a-4cf2-a058-f8d0d48fa466
+        id: snooze
+        variables:
+          snooze_minutes: 150
 
       - platform: event
         event_type: timer.finished
@@ -649,7 +658,7 @@ automation:
                   entity_id: timer.garage_door_reminder_snooze
               - stop: "Both garage doors closed; clear the reminder snooze."
 
-      # Ignore old phone actions once the garage is closed.
+      # Ignore scans and old phone actions unless a door is open.
       - condition: state
         entity_id: group.garage_doors
         state: 'open'
@@ -662,10 +671,13 @@ automation:
               - service: timer.start
                 target:
                   entity_id: timer.garage_door_reminder_snooze
+                data:
+                  duration:
+                    minutes: "{{ snooze_minutes }}"
               - service: script.send_to_logbook
                 data:
                   topic: "GARAGE"
-                  message: "Garage door phone and spoken reminders snoozed for 1 hour."
+                  message: "Garage door reminders snoozed for {{ snooze_minutes }} minutes."
               - stop: "Garage door reminder snooze started."
 
       - condition: state
