@@ -13,6 +13,9 @@
 #        Arrival restores the lamp if the PC stayed unlocked while away.
 # Notes: Wake on LAN button entity is managed through the HA UI
 #        integration and is pressed here from YAML automation.
+# Notes: The POST-only remote wake uses a separate Home Assistant Link
+#        webhook. Keep the URL private. Request data never selects a target.
+#        Traces are disabled for this webhook to avoid storing its ID.
 ######################################################################
 automation:
   - alias: "Office Lamp - Follow CARLO-HOMEPC Session"
@@ -85,3 +88,26 @@ automation:
         data:
           topic: "HOMEPC"
           message: "Triggered Wake on LAN for CARLO-HOMEPC after Carlo's workday bed exit."
+
+  - alias: "CARLO-HOMEPC - Remote Wake for Codex"
+    id: 391df404-7dd3-4198-9112-339ee20b9c11
+    description: "Send one Wake-on-LAN packet for a remote request, at most once per five minutes."
+    mode: single
+    max_exceeded: silent
+    trace:
+      stored_traces: 0
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret homepc_remote_wake_webhook_id
+        allowed_methods: [POST]
+        local_only: false
+    conditions:
+      - alias: "Limit requests independently of the morning wake and manual button"
+        condition: template
+        value_template: >-
+          {{ this.attributes.last_triggered is none or
+             now() - this.attributes.last_triggered >= timedelta(minutes=5) }}
+    actions:
+      - action: button.press
+        target:
+          entity_id: button.carlo_home
