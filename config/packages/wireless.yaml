@@ -72,42 +72,18 @@ automation:
 
     trigger:
       - platform: state
-        entity_id: sensor.unifi_ap_office_clients
-        to: "0"
-        for: { minutes: 5 }
-
-      - platform: state
-        entity_id: sensor.unifi_ap_study_clients
-        to: "0"
-        for: { minutes: 5 }
-
-      - platform: state
-        entity_id: sensor.unifi_ap_garage_clients
+        entity_id: &unifi_ap_clients
+          - sensor.unifi_ap_office_clients
+          - sensor.unifi_ap_study_clients
+          - sensor.unifi_ap_garage_clients
         to: "0"
         for: { minutes: 5 }
 
     variables:
-      ap_name: >
-        {% if trigger.entity_id == 'sensor.unifi_ap_office_clients' %}
-          Office
-        {% elif trigger.entity_id == 'sensor.unifi_ap_study_clients' %}
-          Study
-        {% else %}
-          Garage
-        {% endif %}
-
-      uptime_sensor: >
-        {% if trigger.entity_id == 'sensor.unifi_ap_office_clients' %}
-          sensor.unifi_ap_office_uptime
-        {% elif trigger.entity_id == 'sensor.unifi_ap_study_clients' %}
-          sensor.unifi_ap_study_uptime
-        {% else %}
-          sensor.unifi_ap_garage_uptime
-        {% endif %}
-
-      issue_id: >
-        {{ ap_name | lower }}_ap_no_clients
-
+      <<: &unifi_ap_incident
+        ap_name: "{{ trigger.entity_id.split('_')[-2] | title }}"
+        issue_id: "{{ ap_name | lower }}_ap_no_clients"
+      uptime_sensor: "{{ trigger.entity_id.removesuffix('_clients') ~ '_uptime' }}"
       client_sensor: "{{ trigger.entity_id }}"
       client_count: "{{ states(trigger.entity_id) }}"
       uptime_value: "{{ states(uptime_sensor) }}"
@@ -117,7 +93,7 @@ automation:
       - service: repairs.create
         data:
           issue_id: "{{ issue_id }}"
-          fixable: false
+          persistent: true
           severity: error
           title: "{{ ap_name }} AP has 0 Wi-Fi Clients"
           description: >
@@ -156,24 +132,10 @@ automation:
 
     trigger:
       - platform: numeric_state
-        entity_id:
-          - sensor.unifi_ap_office_clients
-          - sensor.unifi_ap_study_clients
-          - sensor.unifi_ap_garage_clients
+        entity_id: *unifi_ap_clients
         above: 0
 
-    variables:
-      ap_name: >
-        {% if trigger.entity_id == 'sensor.unifi_ap_office_clients' %}
-          Office
-        {% elif trigger.entity_id == 'sensor.unifi_ap_study_clients' %}
-          Study
-        {% else %}
-          Garage
-        {% endif %}
-
-      issue_id: >
-        {{ ap_name | lower }}_ap_no_clients
+    variables: *unifi_ap_incident
 
     action:
       - service: repairs.remove

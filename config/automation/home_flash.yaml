@@ -26,12 +26,14 @@
       state: 'below_horizon'
 
   action:
-    - service: light.turn_on
-      entity_id: light.outdoor_front_lights
-      data:
-        flash: long
-    - delay: '00:00:40'
-    - service: light.turn_on
-      entity_id: light.outdoor_front_lights
-      data:
-        flash: long
+    - repeat:
+        count: 2
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: light.outdoor_front_lights
+            data:
+              flash: long
+          - if: "{{ not repeat.last }}"
+            then:
+              - delay: "00:00:40"
