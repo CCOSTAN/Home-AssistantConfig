@@ -178,6 +178,8 @@ Lovelace resources are loaded from:
   - Use responsive `layout-card` grids with `min-content` rows inside full-width section wrappers so panels pack tightly without fixed-height gaps.
   - Keep related panels similar in height, avoid spacer cards, and verify both desktop and single-column mobile layouts.
   - Network uses linked panel headings for keyboard and screen reader access. The two Pi-hole service rows open controls. The blocking rows keep their confirmation prompts. TV and Roku remote keys and Lighting shortcuts use native buttons.
+  - The Wi-Fi radios warning opens Network. Incomplete statistics need a telemetry check. Only a sustained stall with clients can request a separate recovery check.
+  - The Pi-hole bars show the share of all queries blocked or served from cache across both servers over the last 24 hours. Pi-hole counts local DNS answers as cache hits. Tap either bar for details by server.
   - Keep WAN telemetry, compact dual Pi-hole controls, and current website health together on the Network view; reserve hidden subviews for detailed Pi-hole analytics and domain/monitor telemetry.
   - Every Website Health row opens Website Details. Next Internal Cert Expiry summarizes the earliest certificate served by a local HTTPS listener. The existing local report supplies each service, hostname, port and expiry. Keep registration dates separate. Systems shows a blue notice at seven days and a single Active Issue at 48 hours, on verification failures or after three hours without fresh data. The issue clears on a healthy report. No additional polling or phone notifications are needed.
   - Use primary KPI tiles as the canonical drill-down entry point instead of repeating navigation rows at the bottom of a view.

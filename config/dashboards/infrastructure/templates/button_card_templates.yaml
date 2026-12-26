@@ -8,6 +8,7 @@
 # Related Issue: 2029
 #  Shared `button_card_templates` used across Infrastructure and Overview views.
 # -------------------------------------------------------------------
+# Notes: Query meters use both servers. Walking cards require fresh health telemetry.
 # Notes: Keep templates generic; view-specific tuning stays in the view partials.
 # Notes: The compact ribbon template supports Overview status and daily controls.
 # Notes: Mobile templates extend the ribbon with larger accessible tap targets and text.
@@ -24,18 +25,18 @@ bearstone_infra_base:
   styles:
     card:
     - border-radius: 18px
-    - padding: 14px
+    - padding: '[[[ return variables.meter_color ? "12px 8px" : "14px"; ]]]'
     - box-shadow: none
     - background: var(--ha-card-background, var(--card-background-color))
     - border: 1px solid var(--divider-color)
     - overflow: hidden
     grid:
-    - grid-template-areas: "\"i n\" \"i s\""
-    - grid-template-columns: 40px 1fr
+    - grid-template-areas: '[[[ return variables.meter_color ? `"i n" "i s" "meter meter"` : `"i n" "i s"`; ]]]'
+    - grid-template-columns: '[[[ return variables.meter_color ? "28px minmax(0, 1fr)" : "40px 1fr"; ]]]'
     - grid-template-rows: min-content min-content
     icon:
     - width: 22px
-    - color: var(--primary-text-color)
+    - color: '[[[ return variables.meter_color || "var(--primary-text-color)"; ]]]'
     name:
     - font-weight: 700
     - font-size: 14px
@@ -45,6 +46,29 @@ bearstone_infra_base:
     - font-size: 12px
     - opacity: 0.75
     - justify-self: start
+    custom_fields:
+      meter:
+      - justify-self: stretch
+      - margin-top: 10px
+      - height: 34px
+      - border-radius: 10px
+      - background: >
+          [[[
+            const pct = variables.meter_percent;
+            if (!Number.isFinite(pct)) return 'var(--divider-color)';
+            const color = variables.meter_color;
+            return `linear-gradient(to right, ${color} ${pct}%, color-mix(in srgb, ${color} 24%, transparent) ${pct}%)`;
+          ]]]
+  extra_styles: |
+    #card:has(#meter) { container: percentage-meter / inline-size; }
+    @container percentage-meter (max-width: 138px) {
+      #name { text-align: left; }
+      #name span { display: block; }
+    }
+    @container percentage-meter (max-width: 96px) {
+      #container #img-cell { display: none; }
+      #container #name, #container #state { grid-column: 1 / -1; }
+    }
 
 bearstone_infra_round_display:
   template: bearstone_infra_base

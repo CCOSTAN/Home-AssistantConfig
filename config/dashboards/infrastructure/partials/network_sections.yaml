@@ -7,6 +7,7 @@
 # Related Issue: 2144
 #  Current WAN telemetry, dual Pi-hole operations, and website health.
 # -------------------------------------------------------------------
+# Notes: Combine query counts before computing the blocked and cached percentages.
 # Notes: Pi-hole blocking controls are mirrored by pihole_ha.yaml.
 # Notes: Detailed WAN, Pi-hole, and website telemetry live in hidden drill-down views.
 # Notes: The ribbon is status-only; Internet and gateway metrics remain in their panels.
@@ -273,6 +274,52 @@
         tap_action:
           action: navigate
           navigation_path: /dashboard-infrastructure/pihole
+
+      # Combine counts before dividing so each DNS query carries equal weight.
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:button-card
+          template: bearstone_infra_base
+          name: Blocked <span>(24 h)</span>
+          icon: mdi:shield-check
+          entity: sensor.pi_hole_ads_blocked_today
+          variables:
+            secondary: sensor.pi_hole_ads_blocked_today_2
+            meter_color: '#ffc107'
+            meter_percent: &pihole_query_share |
+              [[[
+                const read = item => item?.state?.trim() ? Number(item.state) : NaN;
+                const primary = read(entity);
+                const secondary = read(states[variables.secondary]);
+                const primaryTotal = read(states['sensor.pi_hole_dns_queries_today']);
+                const secondaryTotal = read(states['sensor.pi_hole_dns_queries_today_2']);
+                const total = primaryTotal + secondaryTotal;
+                if (![primary, secondary, primaryTotal, secondaryTotal].every(n => Number.isFinite(n) && n >= 0)
+                    || primary > primaryTotal || secondary > secondaryTotal || total === 0) return null;
+                return 100 * (primary + secondary) / total;
+              ]]]
+          state_display: &pihole_percent_text >
+            [[[ return Number.isFinite(variables.meter_percent) ? variables.meter_percent.toFixed(1) + '%' : 'NO DATA'; ]]]
+          custom_fields: &pihole_meter
+            meter: ''
+          tap_action: &pihole_details
+            action: navigate
+            navigation_path: /dashboard-infrastructure/pihole
+
+        - type: custom:button-card
+          template: bearstone_infra_base
+          name: Cache hits <span>(24 h)</span>
+          icon: mdi:cached
+          entity: sensor.pi_hole_dns_queries_cached
+          variables:
+            secondary: sensor.pi_hole_dns_queries_cached_2
+            meter_color: '#009688'
+            meter_percent: *pihole_query_share
+          state_display: *pihole_percent_text
+          custom_fields: *pihole_meter
+          tap_action: *pihole_details
 
       - type: custom:button-card
         template: bearstone_infra_list_row_running
