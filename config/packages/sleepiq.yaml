@@ -6,7 +6,10 @@
 # SleepIQ - Bed presence and Sleep Number metrics
 #  Set up SleepIQ in Settings > Devices & services. This package uses its sensors.
 # -------------------------------------------------------------------
-# Related Issue: 1568, 1584, 2137
+# Related Issue: 723, 1568, 1584, 2137
+# Notes: The HASS.Agent buttons run shell_scripts/bedtime_audio.ps1 on Windows.
+#        Only a known off state releases mute. A state change cancels the delay.
+#        Audio is independent of the weekday Wake on LAN schedule.
 # - Blog: https://www.vcloudinfo.com/2026/03/sleep-number-health-dashboard-home-assistant.html
 # Sleep window video: https://youtu.be/GRtp3yM3CdU
 # Phone and lights guide: https://www.vcloudinfo.com/2026/12/track-sleep-home-assistant-phone-lights.html
@@ -239,6 +242,61 @@ automation:
       - service: button.press
         target:
           entity_id: button.carlo_homepc_carlo_homepc_monitorsleep
+
+  - alias: "CARLO-HOMEPC - Bedtime Audio"
+    id: 126b7f3f-912c-4f1a-a3a7-581420423175
+    description: "Mute on bed entry. Restore the saved Windows output after two minutes up, even on weekends."
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.sleepnumber_carlo_carlo_is_in_bed
+        to: null
+      - trigger: state
+        entity_id:
+          - button.carlo_homepc_bedtimeaudio
+          - button.carlo_homepc_restoreaudio
+        from: "unavailable"
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: automation_reloaded
+    actions:
+      - choose:
+          - conditions:
+              - condition: state
+                entity_id: binary_sensor.sleepnumber_carlo_carlo_is_in_bed
+                state: "on"
+              - condition: not
+                conditions:
+                  - condition: state
+                    entity_id: button.carlo_homepc_bedtimeaudio
+                    state: "unavailable"
+            sequence:
+              - action: button.press
+                target:
+                  entity_id: button.carlo_homepc_bedtimeaudio
+          - conditions:
+              - condition: state
+                entity_id: binary_sensor.sleepnumber_carlo_carlo_is_in_bed
+                state: "off"
+            sequence:
+              - if:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: binary_sensor.sleepnumber_carlo_carlo_is_in_bed
+                        state: "off"
+                        for: "00:02:00"
+                then:
+                  - delay: "00:02:00"
+              - condition: not
+                conditions:
+                  - condition: state
+                    entity_id: button.carlo_homepc_restoreaudio
+                    state: "unavailable"
+              - action: button.press
+                target:
+                  entity_id: button.carlo_homepc_restoreaudio
 
   - alias: "SLEEPIQ - Snore On By Side"
     id: 7bc879bb-9cc9-4b30-8eea-4b15a9fb7b25

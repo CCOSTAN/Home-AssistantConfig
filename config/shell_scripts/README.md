@@ -40,6 +40,26 @@ Longer-running shell helpers referenced by automations, packages, or cron. Anyth
 
 The holiday calculator uses actual calendar dates, rather than substitute weekdays for work holidays. In the public files under `www/json_data`, `static` maps `M/D` to recurring public holidays and `dynamic` accepts one-off public events keyed by `MM/DD/YYYY`. Put personal recurring events in `config/secrets/household_holidays.json` as a JSON object such as `{"6/1": "Example occasion"}`. This optional, Git-ignored file stays outside the web directory. A personal occasion takes precedence when it shares a date with a public holiday. Floating events come from the calculator and appear in the existing sensor attributes. Calendar, lighting-boundary, and speech checks run in the existing holiday validation gate.
 
+### Bedtime audio on Windows
+
+[SleepIQ](../packages/sleepiq.yaml) drives two HASS.Agent buttons. The daytime Wake on LAN schedule is independent. Getting out of bed for two minutes on a Saturday restores audio without waking the computer.
+
+1. Install PowerShell 7 for Windows and run HASS.Agent in the signed-in session. The script uses the NAudio libraries bundled with the desktop client. The tested version was 2.3.0-beta2.
+2. Copy [bedtime_audio.ps1](bedtime_audio.ps1) into the current user's HASS.Agent folder beside the `Client` directory. Keep that copy and its state writable only by trusted users. The local script saves the original endpoint ID, exact volume and mute flag before muting.
+3. In **HASS.Agent → Commands**, create two **Powershell** commands with **Entity Type** set to **Button**. Paste one fixed line into each command. Use the desktop client and leave MQTT payloads out of the command text.
+
+```powershell
+& (Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe') -NoProfile -NonInteractive -File (Join-Path $env:LOCALAPPDATA 'HASS.Agent\bedtime_audio.ps1') -Mode Bedtime
+```
+
+```powershell
+& (Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe') -NoProfile -NonInteractive -File (Join-Path $env:LOCALAPPDATA 'HASS.Agent\bedtime_audio.ps1') -Mode Restore
+```
+
+4. Find both buttons under **MQTT** in Home Assistant. Substitute your button IDs and bed sensor in the Bedtime Audio automation. Press Bedtime and Restore once while watching the Windows mixer. To inspect the current level, mute flag and pending state without changing audio, run the same command with `-Mode Status`.
+
+Repeat presses keep the first snapshot. Restore targets the original output, leaves an existing mute or a manual unmute alone, and consumes the snapshot once. The agent saves the latest result in `bedtime-audio-last.json`. A missing bed reading cancels a pending exit. A new reading, startup, automation reload or button reconnection checks the current occupancy again. If the original output is disconnected, reconnect that output and press Restore again. Never substitute a different output.
+
 ### Tips
 
 - The TeslaMate snapshot helper reads its private Grafana render URL and authentication data from local secrets. Grafana must have an image renderer configured. The `Tesla Visited Map` Local file camera points to `image/teslamate_visited.png` under the Home Assistant configuration directory. The hourly sensor checks the cache and refreshes after 06:00 America/New_York; its timestamp and `stale`/`last_error` attributes expose refresh health. Cached images and credentials remain outside source control.
