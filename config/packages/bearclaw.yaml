@@ -11,6 +11,7 @@
 # -------------------------------------------------------------------
 # Related Issue: 1797
 # Related Issue: 1845
+# Notes: Alarm and Wi-Fi callbacks stay in Systems. The alarm monitor owns phone alerts.
 # Notes: Telegram ingress now lives directly in the dedicated codex_appliance VM.
 # Notes: Most BearClaw decision logic runs in codex_appliance/server.js.
 # Notes: GitHub capture behavior (issue creation/labels/research flow) belongs in codex_appliance, not HA YAML.
@@ -883,9 +884,12 @@ automation:
         data:
           topic: JOANNA
           message: "{{ status | upper }}: {{ logbook_message }}"
-      - if: "{{ source == 'home_assistant_automation.infra_alarm_controller_health' }}"
+      - if: >-
+          {{ source in ['home_assistant_automation.infra_alarm_controller_health',
+                        'home_assistant_automation.infra_unifi_radio_health',
+                        'home_assistant_automation.unifi_ap_no_clients_repair_combined'] }}
         then:
-          - stop: "Alarm controller callbacks stay in Systems. The monitor owns private outage and recovery alerts."
+          - stop: "Alarm and Wi-Fi diagnostics stay in Systems. The monitor owns private outage and recovery alerts."
       - choose:
           - conditions:
               - condition: template

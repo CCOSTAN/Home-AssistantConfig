@@ -186,6 +186,8 @@
     {% set severity = 'critical' %}
     {% if entity_id in maintenance and states(entity_id) == 'on' %}
       {% set severity = 'warning' %}
+    {% elif entity_id == 'sensor.unifi_radio_health' %}
+      {% set severity = 'warning' %}
     {% elif entity_id == 'sensor.joanna_security_updates' %}
       {% set severity = 'critical' if state_attr(entity_id, 'severity') == 'critical' else 'warning' %}
     {% elif entity_id in health_sensors and states(entity_id) == 'warning' %}
@@ -252,6 +254,7 @@
     'binary_sensor.tesla_home_charge_attention': 'off',
     'binary_sensor.infra_ups_problem': 'off',
     'sensor.alarm_controller_health': 'ok',
+    'sensor.unifi_radio_health': 'ok',
     'binary_sensor.docker_host_maintenance_attention': 'off',
     'binary_sensor.hvac_maintenance_due': 'off',
     'binary_sensor.home_water_problem': 'off',

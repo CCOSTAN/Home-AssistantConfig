@@ -32,6 +32,7 @@ Longer-running shell helpers referenced by automations, packages, or cron. Anyth
 | [apt_pending_check.sh](apt_pending_check.sh) | On-demand, read-only APT pending-count reporter for the Docker host maintenance dashboard. |
 | [apt_weekly.sh](apt_weekly.sh) | Daily package maintenance waits up to five minutes for Ubuntu's scheduled APT job, reports the result to Home Assistant, and can schedule a required reboot after success. |
 | [apt_reboot_report.sh](apt_reboot_report.sh) | Boot-time and 15-minute reboot-state reconciliation through the existing webhook. Clears a verified obsolete reboot flag while preserving pending packages, failures and maintenance timestamps. The companion timer recovers missed reports after HA restarts. |
+| [unifi_radio_health.py](unifi_radio_health.py) | Check two complete five-minute samples per radio. Missing statistics are reported separately from stalled traffic. [Wireless alerts](../packages/wireless.yaml) |
 | [joanna_mini_app_health.py](joanna_mini_app_health.py) | Check the Joanna web app, its JavaScript and CSS, and the signed-out unlock response at the origin and public route. The old bookmark page alone cannot prove the app works. |
 | [teslamate_visited_snapshot.py](teslamate_visited_snapshot.py) | Cache a daily Grafana visited-map PNG for Home Assistant's Local file camera, retaining the last good image on failure. |
 | [`basketball.yaml`](basketball.yaml) | ESPN stat scraping helper used by sensors. |

@@ -8,6 +8,7 @@
 #  House-system health strip, active issues, and datacenter status.
 # -------------------------------------------------------------------
 # Related Issue: 1890, 1817, 1936, 1944
+# Notes: Radio issues link to Network and stay visible when telemetry is incomplete.
 # Notes: The health ribbon mirrors the visible dashboard navigation order and labels.
 # Notes: DNS and external-monitoring faults roll up under Network instead of duplicating it.
 # Notes: Network trend panels live on Network so Overview stays focused on broad house status.
@@ -450,6 +451,22 @@
               return ids.map((id) => `${labels[id] || id} ${String(states[id]?.state ?? 'unknown').toUpperCase()}`).join(' \u00b7 ');
             ]]]
         state_display: '[[[ return "ATTENTION"; ]]]'
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-infrastructure/network
+
+      - type: custom:button-card
+        template: bearstone_infra_alert_row
+        entity: sensor.unifi_radio_health
+        name: Wi-Fi radios
+        icon: mdi:access-point-network
+        variables:
+          alert_kind: state_not
+          ok_state: ok
+          alert_severity: warning
+          exception_detail: >
+            [[[ return entity?.attributes?.issues?.join(' / ') || 'Check radio telemetry'; ]]]
+        state_display: '[[[ return "CHECK"; ]]]'
         tap_action:
           action: navigate
           navigation_path: /dashboard-infrastructure/network

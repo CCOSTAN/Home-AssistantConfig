@@ -9,7 +9,8 @@
 # Notes: Contact polarity and HVAC exclusions stay in alarm.yaml.
 # Notes: The ESPHome boot marker changes once per boot, never on API reconnect.
 # Notes: One restored incident list prevents duplicate pushes and dispatches across reloads.
-# Notes: Five minutes offline, one minute back. Three restarts per hour.
+# Notes: Five minutes offline, one minute back on the dashboard. Three restarts per hour.
+# Notes: Keep each alerted board in the restored list until all three are online for five minutes.
 # Notes: Wi-Fi warning after 15 min at -78 dBm or a 10 dB drop to -70 or worse.
 # Notes: See alarm_controllers.jinja for the slow reference and recovery thresholds.
 ######################################################################
@@ -49,17 +50,21 @@ template:
           nodes: "{{ health.nodes }}"
           issues: "{{ health.issues }}"
           offline: "{{ health.offline }}"
+          settled: "{{ health.settled }}"
 
 automation:
   - id: infra_alarm_controller_health
     alias: "Systems - Wired alarm controller incidents"
-    description: "Group new faults into one read-only Joanna investigation. Only outages and recoveries go to the operator."
+    description: "Group new faults into one guarded Joanna investigation. Only outages and recoveries go to the operator."
     mode: single
     max_exceeded: silent
     triggers:
       - trigger: state
         entity_id: sensor.alarm_controller_health
         attribute: issues
+      - trigger: state
+        entity_id: sensor.alarm_controller_health
+        attribute: settled
       - trigger: time_pattern
         minutes: "/5"
     conditions:
@@ -75,10 +80,14 @@ automation:
           previous: >-
             {% set raw = states('input_text.alarm_controller_incidents') %}
             {{ raw.split('|') if raw not in ['unknown','clear',''] else [] }}
-          signature: "{{ current | join('|') or 'clear' }}"
+          settled: "{{ state_attr('sensor.alarm_controller_health', 'settled') == true }}"
+          pending: >-
+            {{ previous | reject('in', current) | select('search', ' offline$') | list }}
+          signature: >-
+            {{ (current + ([] if settled else pending)) | join('|') or 'clear' }}
           new: "{{ current | reject('in', previous) | list }}"
           down: "{{ new | select('search', ' offline$') | list }}"
-          back: "{{ previous | reject('in', current) | select('search', ' offline$') | list }}"
+          back: "{{ pending if settled else [] }}"
           ongoing: "{{ current | select('in', previous) | select('search', ' offline$') | list }}"
       - condition: template
         value_template: "{{ signature != states('input_text.alarm_controller_incidents') }}"
@@ -96,7 +105,7 @@ automation:
               title: "{{ 'Alarm controller offline' if down else 'Alarm controller reconnected' }}"
               value1: >-
                 {% if down %}{{ down | join(', ') }} for five minutes. Contact readings may be missing.{% endif %}
-                {% if back %}{{ back | join(', ') | replace(' offline', '') }} back online for one minute.{% endif %}
+                {% if back %}All three controllers have been online for five minutes.{% endif %}
                 {% if ongoing %}Still offline - {{ ongoing | join(', ') | replace(' offline', '') }}.{% endif %}
               group: infrastructure
               tag: alarm-controller-health
@@ -119,10 +128,10 @@ automation:
             {{ ns.ids }}
           diagnostics: "{{ {'issues': current, 'nodes': state_attr('sensor.alarm_controller_health', 'nodes')} }}"
           request: >-
-            Read-only investigation. Follow the Wired alarm controller health playbook.
-            Verify live ESPHome availability, boot markers, recent updates and Wi-Fi history.
-            Report evidence and a next step in Systems only. Never reboot, flash, change
-            settings or send a separate message. Home Assistant owns recovery.
+            Follow the Wired alarm controller health playbook and native Wi-Fi recovery receipt.
+            Only the guarded worker may restart a confirmed affected AP or reconnect a failed client.
+            Verify boot markers, all inputs and current links. Never reboot or flash the controllers.
+            Report in Systems only. Home Assistant owns the outage and recovery notices.
       - variables:
           body: "{{ receipt.get('content', {}) if receipt is mapping else {} }}"
           job: >-

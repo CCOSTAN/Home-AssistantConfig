@@ -7,10 +7,65 @@
 #  Opens/clears Spook repairs and dispatches Joanna when APs stay at 0 clients.
 # -------------------------------------------------------------------
 # Notes: Discussion context: https://github.com/CCOSTAN/Home-AssistantConfig/issues/1534
-# Notes: Joanna remediation requests default to investigate + recommend (no auto reset/power-cycle).
+# Notes: A new stall after two five-minute windows requests guarded recovery through Joanna.
+# Notes: An empty AP or missing telemetry alone is never restart evidence.
+# Notes: Configure the controller certificate name privately for TLS verification.
 ######################################################################
 
+command_line:
+  - sensor:
+      name: UniFi Radio Health
+      unique_id: unifi_radio_health
+      icon: mdi:access-point-network
+      command: "python3 /config/shell_scripts/unifi_radio_health.py"
+      scan_interval: 300
+      command_timeout: 25
+      value_template: "{{ value_json.status }}"
+      json_attributes:
+        - issues
+
 automation:
+  - id: infra_unifi_radio_health
+    alias: "Systems - UniFi radio stall investigation"
+    description: "Send newly stalled radios to Joanna. Missing samples and old warnings cannot authorize a restart."
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.unifi_radio_health
+        attribute: issues
+    variables:
+      new_stalls: >-
+        {% set prior = trigger.from_state.attributes.get('issues', []) if trigger.from_state else [] %}
+        {{ (state_attr('sensor.unifi_radio_health', 'issues') or [])
+           | select('search', ' GHz traffic nearly stopped for 10 minutes$')
+           | reject('in', prior or []) | list }}
+    conditions:
+      - condition: template
+        value_template: "{{ is_state('sensor.unifi_radio_health', 'warning') and new_stalls | count > 0 }}"
+    actions:
+      - action: script.joanna_dispatch
+        response_variable: receipt
+        continue_on_error: true
+        data:
+          source: home_assistant_automation.infra_unifi_radio_health
+          trigger_context: "UniFi radio traffic stalled"
+          summary: "{{ new_stalls | join(', ') }}"
+          entity_ids:
+            - sensor.unifi_radio_health
+            - sensor.alarm_controller_health
+          request: >-
+            Review the native Wi-Fi recovery receipt. Only the guarded worker may restart a confirmed
+            affected AP. Verify current radio traffic and clients. Report in Systems only.
+      - if: >-
+          {% set body = receipt.get('content', {}) if receipt is mapping else {} %}
+          {{ not (body is mapping and body.get('ok') and
+             ((body.get('detail') or {}).get('jobId') or body.get('jobId'))) }}
+        then:
+          - action: system_log.write
+            data:
+              level: warning
+              message: "UniFi radio investigation intake unconfirmed. Check Joanna dispatch activity."
+
   - id: unifi_ap_no_clients_repair_combined
     alias: "Unifi AP Create Repair Issue after 5m of 0 Clients"
     mode: single
@@ -92,8 +147,8 @@ automation:
             uptime_sensor={{ uptime_sensor }},
             uptime={{ uptime_value }}
           request: >-
-            Investigate Unifi controller and AP health, then recommend remediation.
-            Do not run automated reset or power-cycle actions unless explicitly requested.
+            Inspect current UniFi clients and the native Wi-Fi recovery receipt. An empty AP
+            alone is inconclusive. Investigate read-only and report in Systems. No manual resets.
 
   - id: unifi_ap_no_clients_repair_resolved_combined
     alias: "Unifi AP Resolve Repair Issue When Clients Return"
