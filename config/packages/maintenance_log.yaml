@@ -3,9 +3,9 @@
 # For more info visit https://www.vcloudinfo.com/click-here
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
-# Maintenance Logging - webhook ingest + graphable HA history
-# Related Issue: 519, 1816
-#  Stores water softener salt maintenance events in recorder-backed helpers.
+# Home Maintenance - salt refill history and pool bath shower reminder
+# Related Issue: 519, 1029, 1816
+#  Stores salt maintenance events and schedules a monthly shower trap check.
 # -------------------------------------------------------------------
 # Video: https://youtu.be/_OqTv9i-jAs
 # Blog: https://www.vcloudinfo.com/2026/07/home-assistant-water-softener-salt-automation.html
@@ -15,6 +15,7 @@
 # Notes: Typical duration uses up to ten chronological refills. Short input_text fields are compatibility displays.
 # Notes: Recent event history string format is "YYYY-MM-DD HH:MM:SS|amount|note||...".
 # Notes: Long-term stats live on template sensors; helpers are internal state for restore/calculation.
+# Notes: Shower reminder is calendar-based. No water level sensor is assumed.
 ######################################################################
 
 input_number:
@@ -146,6 +147,41 @@ template:
           journal: "{{ trigger.event.data.journal }}"
 
 automation:
+  - alias: "Maintenance - Pool Bath Shower Trap Reminder"
+    id: pool_bath_shower_trap_reminder
+    description: Remind Carlo on the first Saturday of the month to refill the seldom-used shower trap.
+    mode: single
+    triggers:
+      - trigger: time
+        at: "11:15:00"
+        weekday: sat
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.now.day <= 7 }}"
+    variables:
+      reminder: "Run the pool bathroom shower briefly to refill the drain trap."
+    actions:
+      - action: script.notify_engine
+        continue_on_error: true
+        data:
+          who: carlo
+          title: "Pool bathroom reminder"
+          value1: "{{ reminder }}"
+          group: maintenance
+          tag: pool_bath_shower_trap
+      - condition: state
+        entity_id: person.carlo
+        state: home
+      - condition: state
+        entity_id:
+          - group.bed
+          - input_boolean.guest_mode
+          - input_boolean.vacation_mode
+        state: "off"
+      - action: script.speech_engine
+        data:
+          value1: "{{ reminder }}"
+
   - alias: "Maintenance Log - Water Softener Salt NFC"
     id: water_softener_salt_nfc_refill
     description: Log one 80 lb salt refill when the bound water-softener NFC sticker is scanned
