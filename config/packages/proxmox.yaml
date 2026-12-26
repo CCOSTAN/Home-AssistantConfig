@@ -15,6 +15,8 @@
 # Notes: Return migrations are sequential; Docker14 startup waits for expected placement and capacity headroom.
 # Notes: HA placement uses preferences across three nodes; the camera workload yields capacity after node failure.
 # Notes: Overnight maintenance uses a four-hour fail-safe alert lease and releases its own lease after verified recovery.
+# Notes: Queue disk events so another node's sample cannot interrupt a dispatch or recovery.
+# Notes: The trusted worker checks the live Repair and host before clearing APT downloads only.
 # Notes: Normalized disk usage sensors expose state_class for long-term trend rollups.
 # Notes: Disk percentages use the integration's native measurement; missing telemetry stays unavailable.
 ######################################################################
@@ -318,8 +320,8 @@ automation:
 
   - alias: "Proxmox Disk Pressure Repair Issues"
     id: proxmox_disk_pressure_repairs
-    description: "Create and clear Repairs when Proxmox node disk usage stays elevated."
-    mode: restart
+    description: "Request APT cache cleanup for sustained disk pressure and clear the Repair below 85%."
+    mode: queued
     trigger:
       - platform: numeric_state
         entity_id:
@@ -375,83 +377,43 @@ automation:
       - choose:
           - conditions:
               - condition: trigger
-                id: critical
-            sequence:
-              - service: repairs.create
-                data:
-                  issue_id: "{{ issue_id }}"
-                  severity: error
-                  persistent: true
-                  title: "{{ node_name }} disk pressure critical ({{ disk_pct | round(1) }}%)"
-                  description: >
-                    {{ node_name }} disk usage is critically high.
-                    Free disk space or expand storage allocation.
-              - service: script.joanna_dispatch
-                data:
-                  trigger_context: "HA automation proxmox_disk_pressure_repairs (Proxmox Disk Pressure Repair Issues - Critical)"
-                  source: "home_assistant_automation.proxmox_disk_pressure_repairs.critical"
-                  summary: "{{ node_name }} disk pressure is critical at {{ disk_pct | round(1) }}%"
-                  entity_ids:
-                    - "{{ disk_entity }}"
-                    - "{{ raw_disk_entity }}"
-                  diagnostics: >-
-                    issue_id={{ issue_id }},
-                    node_name={{ node_name }},
-                    disk_entity={{ disk_entity }},
-                    raw_disk_entity={{ raw_disk_entity }},
-                    disk_pct={{ disk_pct | round(1) }},
-                    threshold=92
-                  request: >-
-                    Investigate critical disk pressure on {{ node_name }} and recommend safe remediation.
-                    Check local storage usage, backups, logs, snapshots, and VM or container disk consumers first.
-                    Do not delete VM disks or reboot the host unless explicitly requested.
-              - service: script.send_to_logbook
-                data:
-                  topic: "PROXMOX"
-                  message: >-
-                    {{ node_name }} disk usage is critical at {{ disk_pct | round(1) }}%.
-                    Repair {{ issue_id }} opened and Joanna investigation requested.
-          - conditions:
-              - condition: trigger
-                id: warning
+                id: [warning, critical]
               - condition: template
-                value_template: "{{ previous_band != 'critical' }}"
+                value_template: "{{ trigger.id == 'critical' or previous_band != 'critical' }}"
             sequence:
               - service: repairs.create
                 data:
                   issue_id: "{{ issue_id }}"
-                  severity: warning
+                  severity: "{{ 'error' if trigger.id == 'critical' else 'warning' }}"
                   persistent: true
-                  title: "{{ node_name }} disk pressure warning ({{ disk_pct | round(1) }}%)"
-                  description: >
-                    {{ node_name }} disk usage has stayed above 85% for 15 minutes.
-                    Plan cleanup before capacity reaches critical levels.
+                  title: "{{ node_name }} disk pressure {{ trigger.id }} ({{ disk_pct | round(1) }}%)"
+                  description: >-
+                    {{ node_name }} disk usage {{ 'is critically high' if trigger.id == 'critical'
+                      else 'has stayed above 85% for 15 minutes' }}.
+                    Joanna checks for cached APT downloads. If usage remains high, review local storage.
               - service: script.joanna_dispatch
                 data:
-                  trigger_context: "HA automation proxmox_disk_pressure_repairs (Proxmox Disk Pressure Repair Issues - Warning)"
-                  source: "home_assistant_automation.proxmox_disk_pressure_repairs.warning"
-                  summary: "{{ node_name }} disk pressure warning at {{ disk_pct | round(1) }}%"
+                  trigger_context: "HA automation proxmox_disk_pressure_repairs (Proxmox Disk Pressure Repair Issues - {{ trigger.id | title }})"
+                  source: "home_assistant_automation.proxmox_disk_pressure_repairs.{{ trigger.id }}"
+                  summary: "{{ node_name }} disk pressure {{ trigger.id }} at {{ disk_pct | round(1) }}%"
                   entity_ids:
                     - "{{ disk_entity }}"
                     - "{{ raw_disk_entity }}"
                   diagnostics: >-
-                    issue_id={{ issue_id }},
-                    node_name={{ node_name }},
-                    disk_entity={{ disk_entity }},
-                    raw_disk_entity={{ raw_disk_entity }},
-                    disk_pct={{ disk_pct | round(1) }},
-                    threshold=85,
-                    sustained_for=15m
+                    proxmox_cache={{ {'issue_id': issue_id, 'node_name': node_name,
+                    'disk_entity': disk_entity, 'raw_disk_entity': raw_disk_entity,
+                    'disk_pct': disk_pct | round(1), 'threshold': 92 if trigger.id == 'critical' else 85,
+                    'cleanup': 'apt_downloads'} | tojson }}
                   request: >-
-                    Investigate elevated disk usage on {{ node_name }} and recommend safe cleanup actions before it becomes critical.
-                    Check local storage usage, backups, logs, snapshots, and VM or container disk consumers first.
-                    Do not delete VM disks or reboot the host unless explicitly requested.
+                    Clear only cached APT downloads on {{ node_name }} if live disk pressure persists.
+                    Verify host usage and automatic Repair closure. Report any remaining pressure.
+                    Preserve installed packages, kernels, logs, backups and guests.
               - service: script.send_to_logbook
                 data:
                   topic: "PROXMOX"
                   message: >-
-                    {{ node_name }} disk usage warning at {{ disk_pct | round(1) }}%.
-                    Repair {{ issue_id }} opened and Joanna investigation requested.
+                    {{ node_name }} disk pressure {{ trigger.id }} at {{ disk_pct | round(1) }}%.
+                    Repair {{ issue_id }} opened and Joanna cache check requested.
           - conditions:
               - condition: trigger
                 id: band_change
