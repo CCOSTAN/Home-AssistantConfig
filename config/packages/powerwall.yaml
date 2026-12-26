@@ -415,7 +415,7 @@ automation:
 
   - alias: "Powerwall outage - Rheem WH mode control"
     id: d686f650-65ad-4cc6-8e27-8b5ee76b5338
-    description: "During outages, switch Rheem between off and electric mode while the compressor is under warranty repair"
+    description: "During outages, turn the water heater off at night and use Heat Pump in daylight above 50% charge"
     mode: single
     trigger:
       - id: sunrise
@@ -456,7 +456,7 @@ automation:
                 target:
                   entity_id: water_heater.rheem_wh
                 data:
-                  state: off
+                  operation_mode: "off"
           - conditions:
               - condition: template
                 value_template: "{{ trigger.id in ['sunrise', 'charge_above_50', 'grid_off_1m'] }}"
@@ -471,7 +471,7 @@ automation:
                 target:
                   entity_id: water_heater.rheem_wh
                 data:
-                  state: electric
+                  operation_mode: heat_pump
 
 # https://github.com/CCOSTAN/Home-AssistantConfig/issues/547
   - alias: Turn off the Nest Thermostats during a Power Outage
