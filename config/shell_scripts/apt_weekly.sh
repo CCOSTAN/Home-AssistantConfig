@@ -25,15 +25,25 @@ fi
 
 log() { echo "[$(date --iso-8601=seconds)] $*"; }
 
-APT_OPTS=(-o Acquire::ForceIPv4=true)
+APT_OPTS=(-o Acquire::ForceIPv4=true -o DPkg::Lock::Timeout=300)
 UPDATED=false
 REBOOT=false
 MESSAGE=""
-log "Updating package lists"
-if ! apt-get "${APT_OPTS[@]}" update -qq; then
+
+# Share apt.systemd.daily's lock across the check and upgrade. Close the
+# descriptor in APT children so restarted services cannot inherit the lock.
+log "Waiting for scheduled APT maintenance"
+exec 9>>/var/lib/apt/daily_lock
+if ! flock -w 300 9; then
+  MESSAGE="timed out waiting for scheduled APT maintenance"
+elif ! apt-get "${APT_OPTS[@]}" update -qq 9>&-; then
   MESSAGE="apt-get update failed"
+fi
+if [[ -n "$MESSAGE" ]]; then
+  exec 9>&-
+  log "$MESSAGE"
   curl -sS -X POST -H 'Content-Type: application/json' -d "{\"success\":false,\"updated\":false,\"packages\":0,\"reboot_required\":false,\"message\":\"$MESSAGE\"}" "$WEBHOOK_URL"
-  exit 0
+  exit 1
 fi
 
 UPGRADABLE="$(apt list --upgradable 2>/dev/null | tail -n +2 || true)"
@@ -46,7 +56,7 @@ fi
 
 if [[ "$PACKAGES" -gt 0 ]]; then
   log "Applying upgrades ($PACKAGES pending)"
-  if apt-get "${APT_OPTS[@]}" -y upgrade --with-new-pkgs; then
+  if apt-get "${APT_OPTS[@]}" -y upgrade --with-new-pkgs 9>&-; then
     UPDATED=true
   else
     MESSAGE="apt-get upgrade failed"
@@ -55,8 +65,11 @@ else
   log "No packages to upgrade"
 fi
 
-log "Autoremoving stale packages"
-apt-get -y autoremove >/dev/null 2>&1 || true
+if [[ -z "$MESSAGE" ]]; then
+  log "Autoremoving stale packages"
+  apt-get "${APT_OPTS[@]}" -y autoremove 9>&- >/dev/null 2>&1 || true
+fi
+exec 9>&-
 
 if [[ -f /var/run/reboot-required ]]; then
   REBOOT=true
@@ -79,8 +92,11 @@ JSON
 
 log "Posting results to Home Assistant"
 curl -sS -X POST -H 'Content-Type: application/json' -d "$payload" "$WEBHOOK_URL" || true
+if [[ -n "$MESSAGE" ]]; then
+  exit 1
+fi
 
-if [[ "$REBOOT" == true && "$AUTO_REBOOT" == true && "$MESSAGE" == "" ]]; then
+if [[ "$REBOOT" == true && "$AUTO_REBOOT" == true ]]; then
   shutdown -c >/dev/null 2>&1 || true
   if [[ "$REBOOT_DELAY_MINUTES" -eq 0 ]]; then
     log "Reboot required; rebooting immediately."
