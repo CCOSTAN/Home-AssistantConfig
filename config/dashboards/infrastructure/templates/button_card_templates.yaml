@@ -1819,6 +1819,86 @@ bearstone_health_kpi:
     - text-align: center
     - line-height: 16px
 
+bearstone_health_walking:
+  template: bearstone_health_kpi
+  entity: sensor.bearclaw_status_telemetry
+  icon: mdi:shoe-print
+  show_label: true
+  tap_action:
+    action: none
+  hold_action:
+    action: none
+  variables:
+    detail_layout: true
+    walking: >
+      [[[
+        const data = entity?.attributes?.healthInsights;
+        const age = Date.now() - Date.parse(data?.generatedAt);
+        return entity?.state === 'ok' && age >= -60000 && age < 3600000
+          ? data.yearInSteps : null;
+      ]]]
+  name: >
+    [[[
+      const data = variables.walking;
+      const year = data?.year;
+      const title = variables.person === 'together' ? 'Our year in steps' : variables.owner + ' on foot';
+      return year ? title + ' - ' + year : title;
+    ]]]
+  state_display: >
+    [[[
+      const data = variables.walking;
+      if (!data) return 'Waiting for Joanna';
+      if (data.status === 'scheduled') return 'Starts January 1';
+      const total = data.totals?.[variables.person];
+      if (!total?.days) return 'Waiting for a full day';
+      const distance = total.distanceDays ? ' / ' + total.miles.toLocaleString('en-US',
+        {maximumFractionDigits: 1}) + ' mi' : '';
+      return total.steps.toLocaleString('en-US') + ' steps' + distance;
+    ]]]
+  label: >
+    [[[
+      const data = variables.walking;
+      if (!data) return 'Activity data unavailable';
+      const who = variables.person;
+      const together = who === 'together';
+      if (data.status === 'scheduled') return together
+        ? 'Shared miles and Tesla trip comparisons' : 'Personal day, week and month records';
+      const count = n => n.toLocaleString('en-US');
+      const format = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US',
+        {timeZone: 'UTC', month: 'short', day: 'numeric'});
+      const report = data.totals[who];
+      const lines = [];
+      if (report.days) {
+        const coverage = report.days < data.completedDays ? report.days + ' of ' + data.completedDays + ' days' : 'Through ' + format(report.through);
+        lines.push(coverage + (report.distanceDays < report.days ? ' / ' + report.distanceDays + ' days with miles' : ''));
+        for (const [period, best] of Object.entries(report.best)) {
+          lines.push('Best ' + period + ' - ' + count(best.steps) + ' steps (' + format(best.day) + ')');
+        }
+        if (report.prior) {
+          const diff = report.prior.steps - report.prior.previousSteps;
+          lines.push((diff > 0 ? '+' : '') + count(diff) + ' steps vs ' + (data.year - 1) + ' (' + report.prior.days + ' matched days)');
+        }
+        const recap = report.through >= data.year + '-12-15';
+        if (recap && together && report.trips.length) lines.push('Year in review - Tesla trips matched');
+        for (const trip of recap ? report.trips : report.trips.slice(-1)) {
+          lines.push(trip.label + ' - ' + count(trip.steps) + ' steps');
+        }
+        if (together && !data.tripsReady) lines.push('Tesla comparisons pending');
+      } else lines.push(together ? 'After both daily exports arrive' : 'After the overnight export');
+      const review = data.review?.[who];
+      if (review?.days && data.completedDays < 31) {
+        lines.push(data.review.year + ' in review - ' + count(review.steps) + ' steps' +
+          (review.distanceDays ? ' / ' + count(review.miles) + ' mi' : '') + ' (' + review.days + ' days)');
+        if (review.best.day) lines.push('Best day - ' + format(review.best.day.day) + ' / ' + count(review.best.day.steps) + ' steps');
+        if (review.trips.length) lines.push(review.trips.map(trip => trip.label + ' (' + count(trip.steps) + ' steps)').join(' / '));
+      }
+      return lines.join('\n');
+    ]]]
+  styles:
+    label:
+    - white-space: pre-line
+    - line-height: 18px
+
 bearstone_health_sleep_estimate:
   template: bearstone_health_kpi
   entity: sensor.bearclaw_status_telemetry

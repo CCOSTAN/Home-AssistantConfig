@@ -14,6 +14,7 @@
 # Notes: Bed controls follow house local mode. SleepIQ supplies occupancy and Joanna supplies export freshness.
 # Notes: The ribbon prioritizes occupancy, firmness, and current session duration.
 # Notes: Step cards use each person's authoritative daily source with completed-day 7d averages and prior 28d/90d baselines.
+# Notes: Annual totals use completed Apple Health exports. Shared totals require both people for each date.
 # Notes: The Apple Health export banner appears at seven days and escalates at fourteen.
 ######################################################################
 
@@ -187,6 +188,42 @@
         entity: sensor.stacey_water_refilled_this_week
         name: Water This Week
         icon: mdi:cup-water
+
+# -------------------------------------------------------------------
+# Our year in steps
+# -------------------------------------------------------------------
+- type: grid
+  column_span: 4
+  columns: 1
+  square: false
+  cards:
+  - type: custom:layout-card
+    grid_options:
+      columns: full
+    layout_type: custom:grid-layout
+    layout:
+      grid-template-columns: repeat(3, minmax(0, 1fr))
+      grid-auto-flow: row
+      grid-gap: 12px
+      margin: 0
+      mediaquery:
+        "(max-width: 900px)":
+          grid-template-columns: minmax(0, 1fr)
+    cards:
+    - type: custom:button-card
+      template: bearstone_health_walking
+      variables:
+        person: together
+    - type: custom:button-card
+      template: bearstone_health_walking
+      variables:
+        person: carlo
+        owner: Carlo
+    - type: custom:button-card
+      template: bearstone_health_walking
+      variables:
+        person: stacey
+        owner: Stacey
 
 # -------------------------------------------------------------------
 # Activity trends

@@ -94,7 +94,7 @@ def render(states):
         # copies of the same slide intentionally resolve to the same notice.
         identity = [slide.get("moreInfo") or slide.get("kicker"), slide["title"],
                     slide.get("action"), slide.get("person")]
-        if slide["kicker"].startswith(("PHONE NOTIFICATION", "NEW PERSONAL BEST")):
+        if slide["kicker"].startswith(("PHONE NOTIFICATION", "NEW PERSONAL BEST", "ON FOOT - ")):
             identity.append(slide["detail"])
         slide["notice_id"] = "n_" + hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
         accent = slide.get("accent", "").lstrip("#")

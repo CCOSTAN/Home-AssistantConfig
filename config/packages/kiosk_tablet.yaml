@@ -41,6 +41,7 @@
 # Notes: Phyn detail can restore a closed main valve only after an explicit on-screen confirmation.
 # Notes: Rheem faults outrank low-hot-water reminders and reuse the hot-water diagnostic detail surface.
 # Notes: Verified Health Coach personal bests rotate for seven days; Bedroom safety and reminders retain priority.
+# Notes: Year in Steps records use the original 48-hour window and show counted steps before trip mileage.
 # Notes: Shared parent/family phone pushes rotate for five minutes; tags replace or clear matching entries.
 # Notes: The bounded notification feed uses sent timestamps, restores across restart, and prunes every 15 seconds.
 # Notes: Fresh-air notices persist until their active helper clears or sunset;
@@ -634,6 +635,17 @@ template:
                 {% endif %}
               {% endfor %}
             {% endfor %}
+            {% set walking = insights.get('yearInSteps') if insights is mapping else none %}
+            {% for record in (walking.get('items', []) if walking is mapping else []) if record is mapping %}
+              {% set occurred = as_timestamp(record.get('occurredAt'), none) %}
+              {% if occurred is not none and 0 <= current - occurred < 172800
+                    and record.get('person') in ['Carlo', 'Stacey', 'Together']
+                    and record.get('label') and record.get('steps') is number and record.steps > 0 %}
+                {% set ns.items = ns.items + [dict(walk=true, person=record.person, label=record.label,
+                  displayValue='{:,} steps'.format(record.steps | int), activityType=record.get('activityType'),
+                  dayKey=record.get('dayKey'), occurredAt=record.occurredAt)] %}
+              {% endif %}
+            {% endfor %}
             {{ ns.items | sort(attribute='occurredAt', reverse=true) | list }}
 
       - name: "Kiosk Household Alert"
@@ -683,7 +695,12 @@ template:
           {% elif is_state('input_boolean.fresh_air_notice_active', 'on') %}
             GOOD WEATHER FOR FRESH AIR
           {% elif record_slot > 0 %}
-            {{ records[record_slot - 1].person | upper }}'S PERSONAL BEST
+            {% set record = records[record_slot - 1] %}
+            {% if record.get('walk') %}
+              {{ record.person | upper }} - {{ record.displayValue }}
+            {% else %}
+              {{ record.person | upper }}'S PERSONAL BEST
+            {% endif %}
           {% elif ns.name %}
             {% set location = ns.raw | replace(ns.name ~ ' ', '') %}
             {{ ns.name }} - {{ location.split(' (since ')[0] }}
@@ -746,7 +763,7 @@ template:
               {{ fresh_air_message() | trim }}
             {% elif record_slot > 0 %}
               {% set record = records[record_slot - 1] %}
-              {{ record.label }}: {{ record.displayValue }}{% if record.activityType %}
+              {{ record.label }}{% if not record.get('walk') %}: {{ record.displayValue }}{% endif %}{% if record.activityType %}
               Â· {{ record.activityType }}{% endif %} Â· {{ record.dayKey }}
             {% elif ns.name %}
               {% set parts = ns.raw.split(' (since ') %}
