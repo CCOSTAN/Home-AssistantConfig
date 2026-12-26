@@ -31,6 +31,8 @@ Reusable scripts that other automations call for notifications, lighting, safety
 | [`hvac_control.yaml`](hvac_control.yaml) | Single reconciler for grid, entry-point, occupancy, and target-temperature HVAC policy. |
 | [`notify_live_activity.yaml`](notify_live_activity.yaml) | Shared helper for tagged live activity/live update pushes and clear commands. |
 | [`kiosk_driveway_camera_takeover.yaml`](kiosk_driveway_camera_takeover.yaml) | Coordinates the bounded Driveway camera takeover and wake behavior across both household kiosks. |
+| [`kitchen_kiosk_apply_camera_policy.yaml`](kitchen_kiosk_apply_camera_policy.yaml) | Applies camera priority across connected kiosk displays. |
+| [`kitchen_kiosk_show_event.yaml`](kitchen_kiosk_show_event.yaml) | Shows a camera, radar, or detail event on the kitchen display. |
 | [`send_to_logbook.yaml`](send_to_logbook.yaml) | Generic `logbook.log` helper for Activity feed entries (Issue #1550). |
 | [`joanna_dispatch.yaml`](joanna_dispatch.yaml) | Shared AGENT engineer dispatch contract that routes HA-detected issues into Joanna/BearClaw remediation. |
 | [`speech_engine.yaml`](speech_engine.yaml) | TTS/announcement orchestration with templated speech; speech processing can bypass LLM rewriting for exact messages and also routes garage/office Echo announcements. |

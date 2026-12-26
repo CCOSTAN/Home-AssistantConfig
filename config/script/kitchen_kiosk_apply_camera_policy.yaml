@@ -1,0 +1,28 @@
+######################################################################
+# @CCOSTAN - Follow Me on X
+# For more info visit https://www.vcloudinfo.com/click-here
+# Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
+# -------------------------------------------------------------------
+# Applies camera priority across connected kiosk displays.
+# -------------------------------------------------------------------
+######################################################################
+kitchen_kiosk_apply_camera_policy:
+  alias: "Kitchen Kiosk - Apply Camera Policy"
+  description: "Apply shared event priority to every enrolled native Show."
+  mode: restart
+  sequence:
+    - repeat:
+        for_each: >-
+          {% from 'kiosk_health.jinja' import satellite_devices %}
+          {{ satellite_devices() | from_json }}
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ is_state('binary_sensor.' ~ repeat.item.node ~ '_connectivity' ~ repeat.item.suffix, 'on') }}"
+            then:
+              - service: script.kiosk_satellite_apply_camera_policy
+                continue_on_error: true
+                data:
+                  node: "{{ repeat.item.node }}"
+                  suffix: "{{ repeat.item.suffix }}"
+                  allow_idle_screen_off: "{{ repeat.item.allow_idle_screen_off | default(false) }}"

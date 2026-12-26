@@ -517,6 +517,12 @@ template:
         to: 'off'
         id: fresh_air_clear
     conditions:
+      # Keep startup and recovery live, but avoid rebuilding an empty feed every 15 seconds.
+      - condition: template
+        value_template: >-
+          {{ trigger.id != 'expire'
+             or not is_state('sensor.kiosk_recent_phone_notifications', '0')
+             or state_attr('sensor.kiosk_recent_phone_notifications', 'items') != [] }}
       - condition: template
         value_template: >-
           {{ trigger.id != 'notification'
@@ -948,87 +954,6 @@ template:
             {{ attention_devices() | from_json }}
 
 script:
-  kitchen_kiosk_apply_camera_policy:
-    alias: "Kitchen Kiosk - Apply Camera Policy"
-    description: "Apply shared event priority to every enrolled native Show."
-    mode: restart
-    sequence:
-      - repeat:
-          for_each: >-
-            {% from 'kiosk_health.jinja' import satellite_devices %}
-            {{ satellite_devices() | from_json }}
-          sequence:
-            - if:
-                - condition: template
-                  value_template: "{{ is_state('binary_sensor.' ~ repeat.item.node ~ '_connectivity' ~ repeat.item.suffix, 'on') }}"
-              then:
-                - service: script.kiosk_satellite_apply_camera_policy
-                  continue_on_error: true
-                  data:
-                    node: "{{ repeat.item.node }}"
-                    suffix: "{{ repeat.item.suffix }}"
-                    allow_idle_screen_off: "{{ repeat.item.allow_idle_screen_off | default(false) }}"
-
-  kitchen_kiosk_show_event:
-    alias: "Kitchen Kiosk - Show Display Event"
-    mode: restart
-    fields:
-      event_type:
-        name: Event type
-        description: Event renderer to show on the Kitchen kiosk.
-        required: true
-        selector:
-          select:
-            options:
-              - radar
-              - camera
-              - detail
-      show_button:
-        name: Camera view button
-        description: Kiosk Satellite MQTT button for the native camera view.
-        required: false
-        selector:
-          entity:
-            domain: button
-    sequence:
-      - condition: template
-        value_template: >-
-          {{ event_type in ['camera', 'detail']
-             or (
-               event_type == 'radar'
-               and is_state('binary_sensor.kitchen_kiosk_should_be_on', 'on')
-               and is_state('sun.sun', 'above_horizon')
-               and is_state('binary_sensor.kiosk_rain_radar_weather_event', 'on')
-             ) }}
-      - service: script.kiosk_satellite_wake_displays
-      - choose:
-          - conditions:
-              - condition: template
-                value_template: "{{ event_type == 'radar' }}"
-            sequence:
-              - service: timer.cancel
-                target:
-                  entity_id: timer.kitchen_kiosk_detail_display
-              - service: timer.start
-                target:
-                  entity_id: timer.kitchen_kiosk_radar_display
-                data:
-                  duration: "00:05:00"
-          - conditions:
-              - condition: template
-                value_template: "{{ event_type == 'camera' }}"
-            sequence:
-              - service: timer.cancel
-                target:
-                  entity_id: timer.kitchen_kiosk_detail_display
-              - condition: template
-                value_template: >-
-                  {{ show_button is defined and show_button | string | length > 0 }}
-              - delay: "00:00:01"
-              - service: button.press
-                target:
-                  entity_id: "{{ show_button }}"
-
   kitchen_kiosk_show_detail:
     alias: "Kitchen Kiosk - Show Banner Detail"
     mode: restart

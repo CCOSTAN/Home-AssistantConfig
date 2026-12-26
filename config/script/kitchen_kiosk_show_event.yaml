@@ -1,0 +1,67 @@
+######################################################################
+# @CCOSTAN - Follow Me on X
+# For more info visit https://www.vcloudinfo.com/click-here
+# Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
+# -------------------------------------------------------------------
+# Shows a camera, radar, or detail event on the kitchen display.
+# -------------------------------------------------------------------
+######################################################################
+kitchen_kiosk_show_event:
+  alias: "Kitchen Kiosk - Show Display Event"
+  mode: restart
+  fields:
+    event_type:
+      name: Event type
+      description: Event renderer to show on the Kitchen kiosk.
+      required: true
+      selector:
+        select:
+          options:
+            - radar
+            - camera
+            - detail
+    show_button:
+      name: Camera view button
+      description: Kiosk Satellite MQTT button for the native camera view.
+      required: false
+      selector:
+        entity:
+          domain: button
+  sequence:
+    - condition: template
+      value_template: >-
+        {{ event_type in ['camera', 'detail']
+           or (
+             event_type == 'radar'
+             and is_state('binary_sensor.kitchen_kiosk_should_be_on', 'on')
+             and is_state('sun.sun', 'above_horizon')
+             and is_state('binary_sensor.kiosk_rain_radar_weather_event', 'on')
+           ) }}
+    - service: script.kiosk_satellite_wake_displays
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: "{{ event_type == 'radar' }}"
+          sequence:
+            - service: timer.cancel
+              target:
+                entity_id: timer.kitchen_kiosk_detail_display
+            - service: timer.start
+              target:
+                entity_id: timer.kitchen_kiosk_radar_display
+              data:
+                duration: "00:05:00"
+        - conditions:
+            - condition: template
+              value_template: "{{ event_type == 'camera' }}"
+          sequence:
+            - service: timer.cancel
+              target:
+                entity_id: timer.kitchen_kiosk_detail_display
+            - condition: template
+              value_template: >-
+                {{ show_button is defined and show_button | string | length > 0 }}
+            - delay: "00:00:01"
+            - service: button.press
+              target:
+                entity_id: "{{ show_button }}"

@@ -172,6 +172,7 @@ sensor:
     timeout: 30
     headers:
       x-codex-token: !secret bearclaw_token
+      x-bearclaw-view: home-assistant
     value_template: "{{ 'ok' if value_json.ok | default(false) else 'error' }}"
     json_attributes:
       - dispatchStats
@@ -485,125 +486,81 @@ template:
             {% set data = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') or {} %}
             {{ data.get('exportSync', {}).get('openUrl') }}
 
-      - name: Joanna Carlo Steps Trend
+  # Each owner gets the same definitions, scoped to a fixed telemetry key.
+  - variables:
+      health_user: carlo
+    sensor:
+      - <<: &joanna_steps_trend
+            icon: mdi:walk
+            unit_of_measurement: steps/day
+            state_class: measurement
+            availability: >-
+              {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+              {{ health.get('users', {}).get(health_user, {}).get('steps', {}).get('current7DayAverage') not in [none, 'unknown', 'unavailable', ''] }}
+            state: >-
+              {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+              {{ health.get('users', {}).get(health_user, {}).get('steps', {}).get('current7DayAverage', 0) | int(0) }}
+            attributes:
+              prior_28d_average: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('steps', {}).get('prior28DayAverage') }}
+              prior_90d_average: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('steps', {}).get('prior90DayAverage') }}
+              change_vs_28_pct: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('steps', {}).get('changeVs28Percent') }}
+              change_vs_90_pct: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('steps', {}).get('changeVs90Percent') }}
+              current_7d_samples: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('steps', {}).get('current7DaySamples', 0) | int(0) }}
+              prior_28d_samples: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('steps', {}).get('prior28DaySamples', 0) | int(0) }}
+              prior_90d_samples: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('steps', {}).get('prior90DaySamples', 0) | int(0) }}
+              completed_through: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('steps', {}).get('completedThroughDayKey') }}
+        name: Joanna Carlo Steps Trend
         unique_id: joanna_carlo_steps_trend
-        icon: mdi:walk
-        unit_of_measurement: steps/day
-        state_class: measurement
-        availability: >-
-          {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-          {{ health.get('users', {}).get('carlo', {}).get('steps', {}).get('current7DayAverage') not in [none, 'unknown', 'unavailable', ''] }}
-        state: >-
-          {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-          {{ health.get('users', {}).get('carlo', {}).get('steps', {}).get('current7DayAverage', 0) | int(0) }}
-        attributes:
-          prior_28d_average: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('steps', {}).get('prior28DayAverage') }}
-          prior_90d_average: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('steps', {}).get('prior90DayAverage') }}
-          change_vs_28_pct: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('steps', {}).get('changeVs28Percent') }}
-          change_vs_90_pct: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('steps', {}).get('changeVs90Percent') }}
-          current_7d_samples: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('steps', {}).get('current7DaySamples', 0) | int(0) }}
-          prior_28d_samples: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('steps', {}).get('prior28DaySamples', 0) | int(0) }}
-          prior_90d_samples: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('steps', {}).get('prior90DaySamples', 0) | int(0) }}
-          completed_through: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('steps', {}).get('completedThroughDayKey') }}
 
-      - name: Joanna Stacey Steps Trend
-        unique_id: joanna_stacey_steps_trend
-        icon: mdi:walk
-        unit_of_measurement: steps/day
-        state_class: measurement
-        availability: >-
-          {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-          {{ health.get('users', {}).get('stacey', {}).get('steps', {}).get('current7DayAverage') not in [none, 'unknown', 'unavailable', ''] }}
-        state: >-
-          {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-          {{ health.get('users', {}).get('stacey', {}).get('steps', {}).get('current7DayAverage', 0) | int(0) }}
-        attributes:
-          prior_28d_average: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('steps', {}).get('prior28DayAverage') }}
-          prior_90d_average: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('steps', {}).get('prior90DayAverage') }}
-          change_vs_28_pct: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('steps', {}).get('changeVs28Percent') }}
-          change_vs_90_pct: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('steps', {}).get('changeVs90Percent') }}
-          current_7d_samples: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('steps', {}).get('current7DaySamples', 0) | int(0) }}
-          prior_28d_samples: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('steps', {}).get('prior28DaySamples', 0) | int(0) }}
-          prior_90d_samples: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('steps', {}).get('prior90DaySamples', 0) | int(0) }}
-          completed_through: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('steps', {}).get('completedThroughDayKey') }}
-
-      - name: Joanna Carlo Latest Personal Record
+      - <<: &joanna_personal_record
+            icon: mdi:trophy-outline
+            availability: >-
+              {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+              {{ health.get('users', {}).get(health_user, {}).get('personalRecords', {}).get('latest') is mapping }}
+            state: >-
+              {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+              {{ health.get('users', {}).get(health_user, {}).get('personalRecords', {}).get('latest', {}).get('label', 'No records') }}
+            attributes:
+              display_value: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('personalRecords', {}).get('latest', {}).get('displayValue') }}
+              activity_type: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('personalRecords', {}).get('latest', {}).get('activityType') }}
+              achieved_on: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('personalRecords', {}).get('latest', {}).get('dayKey') }}
+              record_count: >-
+                {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
+                {{ health.get('users', {}).get(health_user, {}).get('personalRecords', {}).get('count', 0) | int(0) }}
+        name: Joanna Carlo Latest Personal Record
         unique_id: joanna_carlo_latest_personal_record
-        icon: mdi:trophy-outline
-        availability: >-
-          {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-          {{ health.get('users', {}).get('carlo', {}).get('personalRecords', {}).get('latest') is mapping }}
-        state: >-
-          {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-          {{ health.get('users', {}).get('carlo', {}).get('personalRecords', {}).get('latest', {}).get('label', 'No records') }}
-        attributes:
-          display_value: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('personalRecords', {}).get('latest', {}).get('displayValue') }}
-          activity_type: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('personalRecords', {}).get('latest', {}).get('activityType') }}
-          achieved_on: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('personalRecords', {}).get('latest', {}).get('dayKey') }}
-          record_count: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('carlo', {}).get('personalRecords', {}).get('count', 0) | int(0) }}
 
-      - name: Joanna Stacey Latest Personal Record
+  - variables:
+      health_user: stacey
+    sensor:
+      - <<: *joanna_steps_trend
+        name: Joanna Stacey Steps Trend
+        unique_id: joanna_stacey_steps_trend
+      - <<: *joanna_personal_record
+        name: Joanna Stacey Latest Personal Record
         unique_id: joanna_stacey_latest_personal_record
-        icon: mdi:trophy-outline
-        availability: >-
-          {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-          {{ health.get('users', {}).get('stacey', {}).get('personalRecords', {}).get('latest') is mapping }}
-        state: >-
-          {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-          {{ health.get('users', {}).get('stacey', {}).get('personalRecords', {}).get('latest', {}).get('label', 'No records') }}
-        attributes:
-          display_value: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('personalRecords', {}).get('latest', {}).get('displayValue') }}
-          activity_type: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('personalRecords', {}).get('latest', {}).get('activityType') }}
-          achieved_on: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('personalRecords', {}).get('latest', {}).get('dayKey') }}
-          record_count: >-
-            {% set health = state_attr('sensor.bearclaw_status_telemetry', 'healthInsights') | default({}, true) %}
-            {{ health.get('users', {}).get('stacey', {}).get('personalRecords', {}).get('count', 0) | int(0) }}
 
   - binary_sensor:
       - name: Joanna Mini App Problem
