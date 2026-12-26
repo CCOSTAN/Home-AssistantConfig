@@ -12,6 +12,28 @@ ROOT = Path(__file__).resolve().parent
 SEASONAL = ROOT.parents[1] / "www/kiosk/seasonal"
 
 
+def shopping_dashboard(entity):
+    # A separate popup host scales the touch targets and text together. Enlarging
+    # text alone clips the count in the native To-do card's fixed-height header.
+    card = {
+        "type": "todo", "entity": entity, "title": "Still to buy",
+        "layout": "chips", "items": 30, "text_scale": 122, "show_background": False,
+        "show_completed": False, "show_due": False, "add_button": False, "confirm": False,
+        "tap_action": {"action": "none"}, "grid_options": {"columns": 12, "rows": "auto"},
+    }
+    popup = {
+        "type": "popup", "hash": "shopping", "name": "Shopping list", "icon": "mdi:cart-outline",
+        "position": "center", "width": "95%", "max_height": "95%", "radius": 22,
+        "background_color": "#0a2034ac", "backdrop": {"dim": 0.18, "blur": 4},
+        "auto_close": 75000, "close_button": True, "cards": [card],
+    }
+    # Opening the catalog entry directly also shows the list.
+    view = {"title": "Kitchen List", "path": "home", "max_columns": 1, "ui_scale": 170, "text_scale": 145,
+            "sections": [{"cards": [dict(card, title="Shopping list"), popup]}]}
+    return {"format": "kiosk-satellite-dashboard", "version": 1, "app": "2026.12.36", "entities": True,
+            "plugins": [], "dashboard": {"schema": 1, "title": "Kitchen List", "views": [view]}}
+
+
 def dashboard(room):
     doc = json.loads((ROOT / "home-layout.json").read_text(encoding="utf-8"))
     kitchen = room == "kitchen"
@@ -184,11 +206,13 @@ def music_layout(notice, music, seasons):
     ]}
 
 
-def build(out):
+def build(out, shopping_list="todo.shopping_list"):
     out.mkdir(parents=True, exist_ok=True)
-    for room in ("office-rack", "front-office", "kitchen"):
-        (out / (room + ".ksdashboard.json")).write_text(
-            json.dumps(dashboard(room), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    imports = {room: dashboard(room) for room in ("office-rack", "front-office", "kitchen")}
+    imports["kitchen-list"] = shopping_dashboard(shopping_list)
+    for slug, doc in imports.items():
+        (out / f"{slug}.ksdashboard.json").write_text(
+            json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     source = ROOT / "office-cards"
     with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(
             out / "office-kiosk-cards.zip", "w", zipfile.ZIP_DEFLATED) as plugin:
@@ -213,12 +237,15 @@ def build(out):
     version = json.loads((source / "kiosk-satellite-plugin.json").read_text(encoding="utf-8"))["version"]
     with zipfile.ZipFile(out / f"show-dashboards-{version}.zip", "w", zipfile.ZIP_DEFLATED) as release:
         release.write(ROOT / "README.md", "README.md")
-        for filename in ("office-kiosk-cards.zip", "office-rack.ksdashboard.json",
-                         "front-office.ksdashboard.json", "kitchen.ksdashboard.json"):
-            release.write(out / filename, filename)
+        release.write(out / "office-kiosk-cards.zip", "office-kiosk-cards.zip")
+        for slug in imports:
+            release.write(out / f"{slug}.ksdashboard.json", f"{slug}.ksdashboard.json")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    build(parser.parse_args().output)
+    parser.add_argument("--shopping-list", default="todo.shopping_list",
+                        help="Kitchen to-do entity matching the kitchen_kiosk_shopping_list secret")
+    args = parser.parse_args()
+    build(args.output, args.shopping_list)

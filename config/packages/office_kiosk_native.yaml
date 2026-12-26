@@ -4,12 +4,14 @@
 # Original Repo : https://github.com/CCOSTAN/Home-AssistantConfig
 # -------------------------------------------------------------------
 # Native Show Dashboards - Shared notices and event routing for the three Shows
+# Related Issue: 2156
 # Related Issue: 2108
 # Video: https://youtu.be/V_PRWiziB6s
 # Guide: https://www.vcloudinfo.com/2026/12/kiosk-satellite-native-dashboards-echo-show.html
 # -------------------------------------------------------------------
 # The first poll discovers the model inputs. The kiosk rotates the
 # resulting slides locally, even when the HA WebView is unloaded.
+# Kitchen's shopping popup reads the same list as the trigger and closes locally.
 ######################################################################
 command_line:
   - sensor:
@@ -178,6 +180,50 @@ script:
               value: "{{ notice_id }}"
 
 automation:
+  - id: kitchen_show_shopping_list
+    alias: Kitchen Show - Shopping list
+    description: Reopen the native shopping popup on each addition, including Alexa list sync.
+    mode: restart
+    triggers:
+      - trigger: todo.item_added
+        target:
+          entity_id: !secret kitchen_kiosk_shopping_list
+    conditions:
+      - condition: state
+        entity_id:
+          - binary_sensor.kitchen_kiosk_should_be_on
+          - binary_sensor.kitchen_show_connectivity
+        state: "on"
+      - condition: state
+        entity_id: sensor.kitchen_show_native_dashboard
+        state: ks://dashboard/kitchen
+      # Opening a native popup would dismiss an active camera view.
+      - condition: state
+        entity_id:
+          - sensor.kiosk_active_camera_view
+          - sensor.kitchen_show_active_camera_view
+        state: none
+      - condition: state
+        entity_id: sensor.kiosk_native_detail_surface
+        state: home
+    actions:
+      # Alexa can backfill old completed items when a removal frees a page slot.
+      # Only a newly seen ID that is still open should wake the Show.
+      - action: todo.get_items
+        target:
+          entity_id: "{{ trigger.entity_id }}"
+        data:
+          status: needs_action
+        response_variable: shopping
+      - condition: template
+        value_template: >-
+          {{ shopping.get(trigger.entity_id, {}).get('items', [])
+             | selectattr('uid', 'in', trigger.item_ids) | list | count > 0 }}
+      - action: esphome.kitchen_show_open_popup
+        continue_on_error: true
+        data:
+          popup: kitchen-list#shopping
+
   - id: kiosk_native_clear_selected_notice
     alias: Kiosk - Dismiss inspected notices
     mode: queued

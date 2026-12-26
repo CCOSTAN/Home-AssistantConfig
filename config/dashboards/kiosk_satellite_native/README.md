@@ -1,10 +1,26 @@
 # Kiosk Satellite dashboards for the Echo Shows
 
-The fleet bundle contains the shared cards plugin and three dashboard imports. The rack and Front Office use a three-row clock and notice band above two 16:9 cameras. Kitchen has the local hourly forecast, two cameras and a larger household notice band.
+The fleet bundle contains the shared cards plugin, three room dashboards and a Kitchen List import. The rack and Front Office use a three-row clock and notice band above two 16:9 cameras. Kitchen has the local hourly forecast, two cameras and a larger household notice band.
 
 [![Watch on YouTube](https://img.shields.io/badge/Watch-YouTube-FF0000?logo=youtube&logoColor=white)](https://youtu.be/V_PRWiziB6s) [![Read the guide](https://img.shields.io/badge/vCloudInfo-Written%20guide-21759B?logo=wordpress&logoColor=white)](https://www.vcloudinfo.com/2026/12/kiosk-satellite-native-dashboards-echo-show.html)
 
 Kitchen pins music beside the household notice, with larger seasonal artwork beside the notice text and holiday-day animations inside that panel. Both Show 5s pin the cover in the upper-right corner while music plays, with static seasonal artwork below it when available. Beside the artwork, the track and artist alternate with the next household notice every ten seconds. Tapping a notice opens that item. The card reads `sensor.living_room_nest_now_playing` and `image.living_room_nest_music_art`. The heading names the active speaker or group. The household music feed supplies album art or Joanna’s portrait. Returning to idle restores the full notice, with seasonal artwork beside its text.
+
+## Kitchen shopping list
+
+Adding an item to the shared shopping list opens `kitchen-list#shopping` on the Kitchen Show for 75 seconds. Each addition restarts the countdown. Tap the X to close it early. The kiosk returns to the previous screen even if Home Assistant disconnects. The card shows up to 30 open items and counts any extras.
+
+Import `kitchen-list.ksdashboard.json` as **Kitchen List** with the path `kitchen-list`. Limit its section and both To-do cards to the Kitchen Show. Keep `kitchen` as the start dashboard. The separate view scales the translucent popup and its checkboxes together at 170% without resizing the clock or cameras. The panel uses 95% of the display width and scrolls when the list outgrows the screen.
+
+Tap an item or its checkbox to mark it completed on the shared list. It drops off the popup and stays in the completed history. Tap **Undo** within five seconds to put it back. The rest of the card ignores taps so the full To-do screen stays closed.
+
+Use the same `todo` entity for the card and the `todo.item_added` trigger in [the native kiosk package](../../packages/office_kiosk_native.yaml). For Alexa, choose the Alexa Media Player shopping list. It receives list changes from Amazon, including requests made on an Echo Dot. Sync can lag, and the list event does not identify which speaker heard the request. If two integrations mirror the list, select only one.
+
+Set `kitchen_kiosk_shopping_list` in Home Assistant secrets and pass its entity ID to the builder, for example `python build.py OUTPUT_DIRECTORY --shopping-list todo.shopping_list`. The default is `todo.shopping_list`. Keep the list visible in Kiosk Satellite's To-do settings. The Kitchen popup was tested with Kiosk Satellite 2026.12.36.
+
+The automation skips additions during camera views, shared detail pages, radar, household screen-off periods and disconnections. Missed additions are not replayed. Alexa can return older completed items when a removal frees space on a page. Home Assistant sees new IDs, so the automation checks them against the open items before waking the display.
+
+To verify, add an item by voice, add another in Home Assistant before the first timeout and check that the list stays up for 75 seconds after the second addition. Checking off or removing an item updates the open card without reopening it.
 
 ## Install or restore
 
